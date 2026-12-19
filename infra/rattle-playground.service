@@ -1,0 +1,45 @@
+[Unit]
+Description=Rattle Playground Orchestrator API
+After=network.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rattle-play
+Group=rattle-play
+WorkingDirectory=/opt/rattle-playground
+
+Environment=BIND_ADDR=127.0.0.1:8080
+Environment=STATIC_DIR=/opt/rattle-playground/web/dist
+Environment=CONTENT_FILE=/opt/rattle-playground/content/lessons.json
+Environment=DB_PATH=/var/lib/rattle-playground/rattle-playground.sqlite
+Environment=RATTLE_RO_DIR=/opt/rattle-ro
+Environment=RATTLE_COMMIT=3237c14
+Environment=BIN_DIR=/tmp/rattle-bins
+Environment=BIN_TTL_SECS=600
+Environment=RATTLE_MOCK=0
+Environment=RUST_LOG=info,tower_http=info
+
+ExecStart=/opt/rattle-playground/bin/rattle-playground-server
+Restart=on-failure
+RestartSec=3
+
+# Hardening
+NoNewPrivileges=false
+PrivateTmp=false
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/rattle-playground /tmp/rattle-bins
+ReadOnlyPaths=/opt/rattle-ro /opt/rattle-playground/web/dist /opt/rattle-playground/content
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=false
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictRealtime=true
+MemoryMax=20G
+TasksMax=512
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

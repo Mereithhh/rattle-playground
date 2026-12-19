@@ -1,0 +1,25 @@
+// Trust boundary demo:
+// 1. Pure core (`checked_double`) is `#[total]` — no panics, no IO, terminates.
+// 2. Shell (`main`) is `#[unconfined]` — explicitly allowed to perform IO.
+//
+// Honest caveats from Rattle's THREAT_MODEL.md:
+// - Stack overflow aborts with SIGTRAP and satisfies any contract.
+// - Heap exhaustion aborts unless using fallible `try_` allocators.
+// - AnTT's kernel, the front-end MIR lowering, and x86/Linux models are trusted.
+// - Check `verdict.axioms` on every verified build (0 axioms for pure proofs).
+
+#[total]
+pub fn checked_double(x: u32) -> u32
+    requires { x ≤ 1000 }
+    ensures { result ≡ x * 2 }
+{
+    x + x
+}
+
+#[unconfined]
+fn main() {
+    let n = 21;
+    let doubled = checked_double(n);
+    println!("checked_double({n}) = {doubled}");
+    println!("trust check: inspect the Proof Verdict tab for axioms and unconfined status");
+}

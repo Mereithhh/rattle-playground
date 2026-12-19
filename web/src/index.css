@@ -1,0 +1,217 @@
+@import "@fontsource/geist-sans/400.css";
+@import "@fontsource/geist-sans/600.css";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/600.css";
+@import "@fontsource/noto-sans-math/400.css";
+@import "tailwindcss";
+
+/* =====================================================================
+   Rattle Playground — Art Direction Contract (docs/SPEC.md §6)
+   Mode: Operate — "Precision Proof Workbench"
+   Zed/Linear Hairline Chrome × Logic-Analyzer Verdict Strip
+   ===================================================================== */
+
+:root,
+:root[data-theme="dark"] {
+  --canvas: #111317;
+  --surface: #171A21;
+  --surface-elevated: #1E222B;
+  --ink: #E6E9EF;
+  --muted: #8B93A5;
+  --line: #262B36;
+  --accent: #D97736;
+  --accent-ink: #0E1014;
+
+  --verdict-proved: #2EA06B;
+  --verdict-failed: #E05252;
+  --verdict-warning: #D49B2A;
+
+  --verdict-proved-soft: rgba(46, 160, 107, 0.14);
+  --verdict-failed-soft: rgba(224, 82, 82, 0.14);
+  --verdict-warning-soft: rgba(212, 155, 42, 0.14);
+  --accent-soft: rgba(217, 119, 54, 0.14);
+  --selection-bg: rgba(217, 119, 54, 0.28);
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.52);
+  --line-height-prose: 1.7;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --canvas: #F6F7F9;
+  --surface: #FFFFFF;
+  --surface-elevated: #ECEFF4;
+  --ink: #14171F;
+  --muted: #5A6275;
+  --line: #DFE3EB;
+  --accent: #B85A1E;
+  --accent-ink: #FFFFFF;
+
+  --verdict-proved: #1A7F4F;
+  --verdict-failed: #C53030;
+  --verdict-warning: #9A6B0A;
+
+  --verdict-proved-soft: rgba(26, 127, 79, 0.10);
+  --verdict-failed-soft: rgba(197, 48, 48, 0.10);
+  --verdict-warning-soft: rgba(154, 107, 10, 0.10);
+  --accent-soft: rgba(184, 90, 30, 0.10);
+  --selection-bg: rgba(184, 90, 30, 0.20);
+  --shadow-popover: 0 12px 28px rgba(20, 23, 31, 0.14);
+  --line-height-prose: 1.65;
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-proved: var(--verdict-proved);
+  --color-failed: var(--verdict-failed);
+  --color-warning: var(--verdict-warning);
+
+  --font-sans: "Geist Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "Noto Sans Math", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+* {
+  box-sizing: border-box;
+  border-color: var(--line);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--canvas);
+  color: var(--ink);
+  font-family: "Geist Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 14px;
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow: hidden;
+}
+
+.font-mono-math {
+  font-family: "JetBrains Mono", "Noto Sans Math", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.prose-tour {
+  max-width: 60ch;
+  line-height: var(--line-height-prose);
+}
+
+/* Custom selection highlight */
+::selection {
+  background-color: var(--selection-bg);
+  color: var(--ink);
+}
+
+/* Custom focus rings */
+:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 1px;
+}
+
+button:focus:not(:focus-visible),
+a:focus:not(:focus-visible),
+[tabindex]:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* Custom hairline scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--line);
+  border-radius: 0;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--muted);
+}
+
+/* Resize handle hairline styling */
+[data-separator] {
+  position: relative;
+  background-color: var(--line);
+  transition: background-color 140ms ease;
+}
+
+[data-separator]:hover,
+[data-separator][data-separator="active"],
+[data-separator]:focus-visible {
+  background-color: var(--accent);
+}
+
+[data-separator][aria-orientation="vertical"] {
+  width: 1px;
+  cursor: col-resize;
+}
+
+[data-separator][aria-orientation="horizontal"] {
+  height: 1px;
+  cursor: row-resize;
+}
+
+/* Expand invisible hit area for easy dragging */
+[data-separator][aria-orientation="vertical"]::after {
+  content: "";
+  position: absolute;
+  inset: 0 -3px;
+  z-index: 10;
+}
+
+[data-separator][aria-orientation="horizontal"]::after {
+  content: "";
+  position: absolute;
+  inset: -3px 0;
+  z-index: 10;
+}
+
+/* Single Designed Motion Moment: Proof Pipeline Verdict Stepper */
+.verdict-stepper-bar {
+  transition:
+    transform 420ms cubic-bezier(0.16, 1, 0.3, 1),
+    width 420ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, width;
+}
+
+.verdict-pill-snap {
+  transition:
+    background-color 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Modal / Popover elevation (shadows strictly reserved for overlays) */
+.popover-surface {
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-popover);
+}

@@ -1,0 +1,84 @@
+#![dialect(Rust)]
+
+// Lunar Lander powered descent telemetry (adapted from rattle/tests/first_programs/lunar_lander).
+// Emits @TELEMETRY <tick> <alt> <vel> <fuel> <thrust> <status> lines for the animated HUD.
+
+const GRAVITY: f64 = 1.62;
+const MAX_THRUST: f64 = 4.2;
+const DT: f64 = 0.25;
+const START_ALT: f64 = 120.0;
+const START_FUEL: f64 = 42.0;
+const BRAKE_ALT: f64 = 52.0;
+
+struct Lander {
+    alt: f64,
+    vel: f64,
+    fuel: f64,
+}
+
+trait Pilot {
+    fn throttle(&mut self, lander: &Lander) -> f64;
+}
+
+struct AutoBraker;
+
+impl Pilot for AutoBraker {
+    fn throttle(&mut self, lander: &Lander) -> f64 {
+        if lander.alt < BRAKE_ALT {
+            let target_v = 1.4 + lander.alt * 0.19;
+            ((lander.vel - target_v + 0.45) * 0.9).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+}
+
+fn fly(pilot: &mut dyn Pilot) {
+    let mut lander = Lander {
+        alt: START_ALT,
+        vel: 0.0,
+        fuel: START_FUEL,
+    };
+
+    println!(
+        "@TELEMETRY 0 {:.1} {:.2} {:.1} 0.00 COAST",
+        lander.alt, lander.vel, lander.fuel
+    );
+
+    for tick in 1..200 {
+        if lander.alt <= 0.0 {
+            break;
+        }
+        let wanted = if lander.fuel > 0.0 {
+            pilot.throttle(&lander).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let burn_budget = DT * 4.0;
+        let burned = (wanted * burn_budget).min(lander.fuel);
+        let actual_thrust = burned / burn_budget;
+
+        lander.fuel -= burned;
+        lander.vel += (GRAVITY - MAX_THRUST * actual_thrust) * DT;
+        lander.alt -= lander.vel * DT;
+
+        let status = if lander.alt <= 0.0 {
+            lander.alt = 0.0;
+            if lander.vel < 2.2 { "LANDED" } else { "CRASH" }
+        } else if actual_thrust > 0.05 {
+            "BURN"
+        } else {
+            "COAST"
+        };
+
+        println!(
+            "@TELEMETRY {} {:.1} {:.2} {:.1} {:.2} {}",
+            tick, lander.alt, lander.vel, lander.fuel, actual_thrust, status
+        );
+    }
+}
+
+fn main() {
+    let mut pilot = AutoBraker;
+    fly(&mut pilot);
+}

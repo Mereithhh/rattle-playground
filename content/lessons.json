@@ -1,0 +1,356 @@
+{
+  "schema_version": 1,
+  "rattle_commit": "3237c14",
+  "lessons": [
+    {
+      "id": "rust-dialect",
+      "order": 1,
+      "title": "Rust, Automatically Proven Safe",
+      "subtitle": "Zero contracts, full memory safety via #![dialect(Rust)]",
+      "category": "tour",
+      "mode": "prove_and_run",
+      "dialect": "rust",
+      "visual_kind": "none",
+      "playable": false,
+      "expected_verdict": "proved",
+      "source_ref": "rattle/tests/first_programs/word_frequency/src/main.rt",
+      "prompt_md": "Add `#![dialect(Rust)]` at the top of a familiar Rust file and Rattle automatically proves memory safety — no contracts, no `proofs/` folder.\n\nIn the Rust dialect, integer overflow and out-of-bounds indices panic cleanly (aborting via `SIGILL`) instead of triggering undefined behavior. Compare **Prove & Run** against **Fast Run (`--unproved`)** to feel the difference between a checked build and an unchecked one.",
+      "break_it_challenge": "Introduce an out-of-bounds index (`words[99]`). Rust dialect still proves the program memory-safe — because the panic is well-defined! Plain Rattle (next lesson) forbids panics statically instead.",
+      "break_it_patch": {
+        "file": "src/main.rt",
+        "target": "println!(\"Words: {}\", words.len());",
+        "replacement": "println!(\"Words: {}\", words[99].len());"
+      },
+      "kind": "lesson",
+      "files": {
+        "src/main.rt": "#![dialect(Rust)]\n\nconst TEXT: &str = \"The rain fell on the roof, and the rain fell on the road. \\\nThe road was long, and the night was longer. \\\nWas anyone still awake? Only the lighthouse keeper was!\";\n\n#[derive(Debug)]\nstruct WordCount {\n    word: String,\n    count: usize,\n}\n\nfn normalize(word: &str) -> String {\n    word.chars()\n        .filter(|c| c.is_alphabetic())\n        .collect::<String>()\n        .to_lowercase()\n}\n\nfn count_words(words: &[String]) -> Vec<WordCount> {\n    let mut counts: Vec<WordCount> = Vec::new();\n    for word in words {\n        match counts.iter_mut().find(|entry| entry.word == *word) {\n            Some(entry) => entry.count += 1,\n            None => counts.push(WordCount {\n                word: word.clone(),\n                count: 1,\n            }),\n        }\n    }\n    counts\n}\n\nfn main() {\n    let words: Vec<String> = TEXT.split_whitespace().map(normalize).collect();\n    let sentences = TEXT.chars().filter(|c| matches!(c, '.' | '?' | '!')).count();\n    let letters: usize = words.iter().map(|w| w.len()).sum();\n\n    println!(\"Words: {}\", words.len());\n    println!(\"Sentences: {sentences}\");\n    println!(\n        \"Average word length: {:.2}\",\n        letters as f64 / words.len() as f64\n    );\n\n    if let Some(longest) = words.iter().max_by_key(|w| w.len()) {\n        println!(\"Longest word: {longest}\");\n    }\n\n    let mut counts = count_words(&words);\n    counts.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.word.cmp(&b.word)));\n\n    println!(\"\\nMost common words:\");\n    for (rank, entry) in counts.iter().take(5).enumerate() {\n        println!(\"{}. {:<8} {}\", rank + 1, entry.word, \"#\".repeat(entry.count));\n    }\n\n    let once: Vec<&str> = counts\n        .iter()\n        .filter(|entry| entry.count == 1)\n        .map(|entry| entry.word.as_str())\n        .collect();\n    println!(\"\\nUsed only once: {}\", once.join(\", \"));\n}\n"
+      }
+    },
+    {
+      "id": "contracts-total",
+      "order": 2,
+      "title": "Contracts & Total Functions",
+      "subtitle": "Eliminate panics and division-by-zero with #[total], requires, ensures",
+      "category": "tour",
+      "mode": "prove_and_run",
+      "dialect": "rattle",
+      "visual_kind": "none",
+      "playable": false,
+      "expected_verdict": "proved",
+      "source_ref": "rattle/docs/GUIDE.md",
+      "prompt_md": "Drop `#![dialect(Rust)]` to enter **plain Rattle**. Now arithmetic overflow, division by zero, and out-of-bounds indexing are not runtime checks — they are **mathematical proof obligations**.\n\nMark a function `#[total]` to guarantee it never panics, never performs IO, and always terminates. Preconditions go in `requires { ... }`; postconditions reference the return value as `result` inside `ensures { ... }`. Notice the AnTT syntax: `≡`, `≥`, `≤`, `×` (and), `⊎` (or).",
+      "break_it_challenge": "Weaken `safe_div`'s precondition from `d > 0` to `d ≥ 0` and click **Prove & Run**. The checker rejects potential division by zero before emitting a binary.",
+      "break_it_patch": {
+        "file": "src/main.rt",
+        "target": "requires { d > 0 }",
+        "replacement": "requires { d ≥ 0 }"
+      },
+      "kind": "lesson",
+      "files": {
+        "src/main.rt": "// Plain Rattle: arithmetic and division create proof obligations.\n// #[total] proves the function never panics and always terminates.\n\n#[total]\npub fn max_u8(x: u8, y: u8) -> u8\n    ensures { (result ≥ x) × (result ≥ y) × ((result ≡ x) ⊎ (result ≡ y)) }\n{\n    if x < y { y } else { x }\n}\n\n#[total]\npub fn safe_div(n: u32, d: u32) -> u32\n    requires { d > 0 }\n    ensures { result * d ≤ n }\n{\n    n / d\n}\n\n#[total]\npub fn clamp_u8(val: u8, lo: u8, hi: u8) -> u8\n    requires { lo ≤ hi }\n    ensures { (result ≥ lo) × (result ≤ hi) }\n{\n    if val < lo {\n        lo\n    } else if val > hi {\n        hi\n    } else {\n        val\n    }\n}\n\n#[total]\nfn main() -> u8\n    ensures { result ≡ 42 }\n{\n    let peak = max_u8(12, 42);\n    let q = safe_div(84, 2);\n    clamp_u8(q as u8, 0, peak)\n}\n"
+      }
+    },
+    {
+      "id": "bounds-elimination",
+      "order": 3,
+      "title": "Zero-Cost Bounds Elimination",
+      "subtitle": "Prove index safety once, inspect branch-free x86-64 O3 assembly",
+      "category": "tour",
+      "mode": "prove_and_run",
+      "dialect": "rattle",
+      "visual_kind": "none",
+      "playable": false,
+      "expected_verdict": "proved",
+      "source_ref": "rattle/library/core/src/slice.rt",
+      "prompt_md": "In ordinary Rust, `data[index]` emits a runtime length comparison and a panic branch unless LLVM manages to prove it away.\n\nIn Rattle, `requires { index < length data.now }` shifts that obligation to callers at compile time. Open the **x86-64 O3 ASM** tab after running and notice there is **no bounds-check panic path** in `read_at`.",
+      "break_it_challenge": "Change `<` to `≤` in `read_at`'s precondition — a classic off-by-one bug — and watch the prover immediately reject the slice access.",
+      "break_it_patch": {
+        "file": "src/main.rt",
+        "target": "requires { index < length data.now }",
+        "replacement": "requires { index ≤ length data.now }"
+      },
+      "kind": "lesson",
+      "files": {
+        "src/main.rt": "// Plain Rattle: prove the index is in bounds once at the boundary,\n// then inspect the x86-64 O3 ASM tab for zero panic/bounds-check branches.\n\n#[total]\npub fn read_at(data: &[u16], index: usize) -> u16\n    requires { index < length data.now }\n{\n    data[index]\n}\n\n#[total]\npub fn sum_pair(data: &[u16], i: usize, j: usize) -> u32\n    requires { (i < length data.now) × (j < length data.now) }\n{\n    read_at(data, i) as u32 + read_at(data, j) as u32\n}\n\n#[total]\nfn main() -> u8\n    ensures { result ≡ 30 }\n{\n    let samples: [u16; 4] = [10, 20, 30, 40];\n    let total = sum_pair(&samples, 0, 1);\n    total as u8\n}\n"
+      }
+    },
+    {
+      "id": "old-and-new",
+      "order": 4,
+      "title": "Mutable State: .old vs .new",
+      "subtitle": "Conservation invariants across &mut references",
+      "category": "tour",
+      "mode": "prove_and_run",
+      "dialect": "rattle",
+      "visual_kind": "none",
+      "playable": false,
+      "expected_verdict": "proved",
+      "source_ref": "rattle/docs/GUIDE.md",
+      "prompt_md": "How do you specify a function that mutates state? Rattle models `&mut` references with two snapshots: `x.old` (value on entry) and `x.new` (value when the borrow ends).\n\n`impl Model for Account` maps each `Account` struct to a mathematical natural number `ℕ`, letting `transfer` state conservation in a single line: `from.new + to.new ≡ from.old + to.old`.",
+      "break_it_challenge": "Comment out `to.cents += amount;` so money disappears on transfer. The conservation invariant fails proof checking immediately.",
+      "break_it_patch": {
+        "file": "src/main.rt",
+        "target": "    to.cents += amount;",
+        "replacement": "    // to.cents += amount;  // Bug: money lost in transit"
+      },
+      "kind": "lesson",
+      "files": {
+        "src/main.rt": "// Plain Rattle: mutable references expose `.old` (at entry)\n// and `.new` (when the borrow ends) inside `ensures` clauses.\n\nuse core::marker::Model;\n\n#[derive(Drop)]\n#[total]\npub struct Account {\n    cents: u64,\n}\n\nimpl Model for Account {\n    ghost Value = { ℕ };\n    ghost Account = { λ cents. cents };\n}\n\n#[total]\npub fn transfer(from: &mut Account, to: &mut Account, amount: u64) -> bool\n    requires { to.old + amount ≤ 18446744073709551615 }\n    ensures { from.new + to.new ≡ from.old + to.old }\n{\n    if from.cents < amount {\n        return false;\n    }\n    from.cents -= amount;\n    to.cents += amount;\n    true\n}\n\n#[total]\nfn main() -> u8\n    ensures { result ≡ 1 }\n{\n    let mut alice = Account { cents: 100 };\n    let mut bob = Account { cents: 50 };\n    let ok = transfer(&mut alice, &mut bob, 35);\n    if ok && alice.cents == 65 && bob.cents == 85 { 1 } else { 0 }\n}\n"
+      }
+    },
+    {
+      "id": "antt-specs",
+      "order": 5,
+      "title": "Writing Specs in AnTT",
+      "subtitle": "Separate code (src/main.rt), specs (specs/Lib.antt), and proofs (proofs/Lib.antt)",
+      "category": "tour",
+      "mode": "prove_and_run",
+      "dialect": "rattle",
+      "visual_kind": "none",
+      "playable": false,
+      "expected_verdict": "proved",
+      "source_ref": "rattle/tests/programs/separate/a",
+      "prompt_md": "Contracts can only call pure definitions from `specs/Lib.antt`, never Rattle functions. Keeping implementation, specification, and proof in separate files means a reviewer only needs to audit `src/main.rt` and `specs/Lib.antt` — AnTT checks `proofs/Lib.antt` mechanically.\n\nInspect all three tabs: `max` uses `specs.larger`, while `proofs/Lib.antt` closes both branches with the `grind_qf` tactic.",
+      "break_it_challenge": "Flip `larger` in `specs/Lib.antt` from `cond (ltb x y) y x` to `cond (ltb x y) x y` (defining `min` instead of `max`). The untouched implementation immediately fails against the new spec.",
+      "break_it_patch": {
+        "file": "specs/Lib.antt",
+        "target": "larger x y = cond (ltb x y) y x",
+        "replacement": "larger x y = cond (ltb x y) x y"
+      },
+      "kind": "lesson",
+      "files": {
+        "proofs/Lib.antt": "from RattleGenerated.Prelude use ThisTarget\nmod proofs ⦃this_target : ThisTarget⦄ where\n\nuse Rattle.playground.crate.needs as needs\nfrom std.Logic use inl, inr\nfrom std.Path use refl\n\npub max {𝓁} : needs.max-needs {𝓁}\nmax = record {\n  returns = λ known. elim known.if-x-y.branch [\n    inl way ↦ grind_qf |\n    inr way ↦ grind_qf\n  ]\n}\n\npub main {𝓁} : needs.main-needs {𝓁}\nmain = record { returns = λ _. refl }\n",
+        "specs/Lib.antt": "from Prim.Native.Nat use ℕ\nfrom native.Bool use ltb\nfrom std.Bool use cond\n\nabbrev pub larger : ℕ → ℕ → ℕ\nlarger x y = cond (ltb x y) y x\n",
+        "src/main.rt": "// Implementation and contracts live in `src/main.rt`;\n// mathematical vocabulary lives in `specs/Lib.antt`;\n// proofs live in `proofs/Lib.antt` — AnTT checks them separately.\n\n#[total]\npub fn max(x: u8, y: u8) -> u8\n    ensures { result ≡ specs.larger x y }\n{\n    if x < y { y } else { x }\n}\n\n#[total]\nfn main() -> u8\n    ensures { result ≡ 19 }\n{\n    max(7, max(19, 11))\n}\n"
+      }
+    },
+    {
+      "id": "verified-unsafe",
+      "order": 6,
+      "title": "Verifying unsafe Code",
+      "subtitle": "Prove raw pointer store/load with separation logic in proofs/Lib.antt",
+      "category": "tour",
+      "mode": "prove_and_run",
+      "dialect": "rattle",
+      "visual_kind": "none",
+      "playable": false,
+      "expected_verdict": "proved",
+      "source_ref": "rattle/tests/programs/operations",
+      "prompt_md": "In Rust, `unsafe` is an unchecked promise to the compiler. In Rattle, `unsafe` marks where automated reasoning stops and **separation-logic verification begins**.\n\nHere `main` takes a raw pointer's address, rebuilds provenance with `with_addr`, stores `7`, and loads it back. Open `proofs/Lib.antt` to read the MIR-level separation-logic script (`reserving`, `storing`, `loading`, `releasing`) that proves `result ≡ 7`.",
+      "break_it_challenge": "Change the stored byte from `7` to `8` while keeping `ensures { result ≡ 7 }`. The proof script refuses to close the postcondition.",
+      "break_it_patch": {
+        "file": "src/main.rt",
+        "target": "store(with_addr(start, address), 7);",
+        "replacement": "store(with_addr(start, address), 8);"
+      },
+      "kind": "lesson",
+      "files": {
+        "proofs/Lib.antt": "from RattleGenerated.Prelude use ThisTarget\nmod proofs {𝓁} ⦃this_target : ThisTarget⦄ where\n\nuse Rattle.core.specs.Lemmas.Written\nfrom Rattle.operations.contracts {𝓁} use main-contract\nuse Rattle.operations.crate.goals {𝓁} as goals\nuse Rattle.operations.crate.src\nfrom RattleAssertions.Assertion {𝓁} use Resources\nfrom RattleContracts.Steps use implementing\nfrom RattleContracts.Steps {𝓁, 𝓁} use leaving\nfrom RattleIntegers.Integer use pos\nfrom RattleLanguage.Syntax use Ty, u8\nfrom RattleLanguage.Value use Value\nfrom RattleOwnership.Setting {𝓁} use Setting\nfrom RattleSep.Obtaining use learn\nfrom RattleSep.Places.Laws {𝓁} use points_room, room_place\nfrom RattleSep.Statements.Accesses {𝓁} use loading, releasing, reserving, storing\nfrom RattleSep.Statements.Copies {𝓁} use past_copies\nfrom RattleSep.Statements.Effects {𝓁} use addressing\nfrom RattleSep.Statements.Steps {𝓁} use assigning, returning\nfrom RattleSpecs.Proofs.SepAssertion {𝓁} use itself, mono\nfrom RattleSpecs.Proofs.SepScript {𝓁} use ◌>>=◌, ◌>>◌\nfrom RattleStatements.Proofs.Calls {𝓁} use goal_contract, known_by\nfrom std.List use [], ◌∷◌\nfrom std.Option use none\nfrom std.Path use refl\n\nmod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where\n  pub main-by_hand : goals.main\n  main-by_hand G B x uses _ _ =\n      implementing src.main [] (goal_contract main-contract none B x)\n        (known_by G B.callees goals.main-uses uses) refl refl\n        λ _ _ _ _ _. do\n          _ ← reserving \"byte\" \"storage\" refl\n          is_place ← learn [ \"byte\" ] (room_place _ _)\n          storing \"byte\" refl itself\n          addressing refl is_place\n          past_copies refl\n          assigning refl\n          past_copies refl\n          assigning refl\n          storing \"byte\" refl (points_room _ _ _)\n          past_copies refl\n          loading _ _ \"byte\" refl itself\n          releasing \"byte\" \"storage\" refl (mono (points_room _ _ _) itself)\n          returning refl\n          leaving [] refl (Written.plain_result G (Ty.int u8) _ (Value.int u8 (pos 7)) λ _. refl)\n",
+        "src/main.rt": "// Unlike Rust (where `unsafe` is trusted), Rattle verifies raw pointer\n// operations against a separation-logic proof in `proofs/Lib.antt`.\n\n#![total]\n\nuse core::operations::{addr, load, store, with_addr};\n\nfn main() -> u8\n    ensures { result ≡ 7 }\n{\n    let mut byte: u8 = 0;\n    let start = &raw mut byte;\n    unsafe {\n        let address = addr(start);\n        store(with_addr(start, address), 7);\n        load(start)\n    }\n}\n"
+      }
+    },
+    {
+      "id": "trust-boundary",
+      "order": 7,
+      "title": "Reading the Trust Boundary",
+      "subtitle": "Audit #[unconfined] IO, verdict.axioms, and real THREAT_MODEL.md caveats",
+      "category": "tour",
+      "mode": "prove_and_run",
+      "dialect": "rattle",
+      "visual_kind": "none",
+      "playable": false,
+      "expected_verdict": "proved",
+      "source_ref": "rattle/docs/THREAT_MODEL.md",
+      "prompt_md": "A serious verifier is honest about what it proves and what it assumes. Rattle isolates IO behind `#[unconfined]` and prints every assumed axiom in `verdict.axioms` (pure programs use **0 axioms**).\n\nKey caveats from `THREAT_MODEL.md`: a stack overflow silently aborts with `SIGTRAP` (satisfying any contract), heap exhaustion aborts unless using `try_` methods, and AnTT's kernel, the front-end lowering, and x86/Linux models remain part of the trusted base.",
+      "break_it_challenge": "Remove `#[unconfined]` from `fn main()`. Calling `println!` without explicit IO permission is rejected statically.",
+      "break_it_patch": {
+        "file": "src/main.rt",
+        "target": "#[unconfined]\nfn main()",
+        "replacement": "fn main()"
+      },
+      "kind": "lesson",
+      "files": {
+        "src/main.rt": "// Trust boundary demo:\n// 1. Pure core (`checked_double`) is `#[total]` — no panics, no IO, terminates.\n// 2. Shell (`main`) is `#[unconfined]` — explicitly allowed to perform IO.\n//\n// Honest caveats from Rattle's THREAT_MODEL.md:\n// - Stack overflow aborts with SIGTRAP and satisfies any contract.\n// - Heap exhaustion aborts unless using fallible `try_` allocators.\n// - AnTT's kernel, the front-end MIR lowering, and x86/Linux models are trusted.\n// - Check `verdict.axioms` on every verified build (0 axioms for pure proofs).\n\n#[total]\npub fn checked_double(x: u32) -> u32\n    requires { x ≤ 1000 }\n    ensures { result ≡ x * 2 }\n{\n    x + x\n}\n\n#[unconfined]\nfn main() {\n    let n = 21;\n    let doubled = checked_double(n);\n    println!(\"checked_double({n}) = {doubled}\");\n    println!(\"trust check: inspect the Proof Verdict tab for axioms and unconfined status\");\n}\n"
+      }
+    }
+  ],
+  "demos": [
+    {
+      "id": "rattle-jump",
+      "order": 1,
+      "title": "Rattle Jump",
+      "subtitle": "Playable 24x12 verified side-scroller with coins, spikes, and patrol hazard",
+      "category": "game",
+      "mode": "fast_run",
+      "dialect": "rust",
+      "visual_kind": "platformer",
+      "playable": true,
+      "controls": [
+        "L",
+        "R",
+        "J",
+        "N",
+        "RESET",
+        "Q"
+      ],
+      "expected_verdict": "unproved_ok",
+      "source_ref": "docs/SPEC.md#14",
+      "prompt_md": "A Mario-inspired 24x12 platformer written in `#![dialect(Rust)]` Rattle. Every grid lookup routes through a bounds-safe `clamp_index` helper.\n\nDefault execution replays a scripted **7/7 coin victory run** (50 frames) using the `@FRAME 24 12` protocol. Click **Play Live** to take direct keyboard control (`A`/`D` or `←`/`→` move, `W`/`Space` jump, `R` reset).",
+      "break_it_challenge": "Lower `JUMP_TICKS` from `4` to `2` and watch the hero fail to clear the spike pit and copper brick ledge during the scripted replay.",
+      "break_it_patch": {
+        "file": "src/main.rt",
+        "target": "const JUMP_TICKS: i32 = 4;",
+        "replacement": "const JUMP_TICKS: i32 = 2;"
+      },
+      "kind": "demo",
+      "files": {
+        "src/main.rt": "#![dialect(Rust)]\n\n// Rattle Jump — a 24x12 playable side-scroller in Rust-dialect Rattle.\n// Default run replays a scripted 7-coin victory sequence.\n// Pass \"INTERACTIVE\" on stdin for live play (L, R, J, N, RESET, Q).\n\nuse std::io::{self, BufRead, Write};\n\nconst WIDTH: usize = 24;\nconst HEIGHT: usize = 12;\nconst START_X: i32 = 1;\nconst START_Y: i32 = 10;\nconst GOAL_X: i32 = 22;\nconst GOAL_Y: i32 = 10;\nconst JUMP_TICKS: i32 = 4;\n\n// Scripted 7/7 coin victory sequence (50 input ticks -> 51 frames).\nconst DEMO_SCRIPT: &str = \"NNNRRRRRNNJRRRRNNRNNNJNNRNRNNNNRRNNNJRNRNRRNNNRRR\";\n\n#[derive(Clone)]\nstruct Game {\n    base: Vec<Vec<char>>,\n    coins: Vec<(i32, i32)>,\n    px: i32,\n    py: i32,\n    vy: i32,\n    enemy_x: i32,\n    enemy_dir: i32,\n    score: i32,\n    coin_count: i32,\n    tick: i32,\n    status: &'static str,\n}\n\nfn clamp_index(idx: i32, limit: usize) -> usize {\n    if idx < 0 {\n        0\n    } else if (idx as usize) >= limit {\n        limit - 1\n    } else {\n        idx as usize\n    }\n}\n\nfn build_level() -> Vec<Vec<char>> {\n    let mut g = vec![vec!['.'; WIDTH]; HEIGHT];\n    for x in 0..WIDTH {\n        g[11][x] = '=';\n    }\n    // Two spike pits along the ground floor.\n    g[11][8] = '^';\n    g[11][9] = '^';\n    g[11][17] = '^';\n    g[11][18] = '^';\n    // Copper brick ledge & upper bonus brick.\n    for x in 10..16 {\n        g[8][x] = '#';\n    }\n    for x in 12..15 {\n        g[6][x] = '#';\n    }\n    // Goal flag.\n    g[GOAL_Y as usize][GOAL_X as usize] = 'F';\n    g\n}\n\nimpl Game {\n    fn new() -> Self {\n        Game {\n            base: build_level(),\n            coins: vec![\n                (4, 10),\n                (8, 7),\n                (11, 7),\n                (13, 5),\n                (15, 7),\n                (17, 4),\n                (20, 10),\n            ],\n            px: START_X,\n            py: START_Y,\n            vy: 0,\n            enemy_x: 14,\n            enemy_dir: -1,\n            score: 0,\n            coin_count: 0,\n            tick: 0,\n            status: \"PLAY\",\n        }\n    }\n\n    fn tile_at(&self, x: i32, y: i32) -> char {\n        if x < 0 || x >= WIDTH as i32 || y < 0 || y >= HEIGHT as i32 {\n            return '#';\n        }\n        self.base[clamp_index(y, HEIGHT)][clamp_index(x, WIDTH)]\n    }\n\n    fn is_solid(&self, x: i32, y: i32) -> bool {\n        let ch = self.tile_at(x, y);\n        ch == '=' || ch == '#'\n    }\n\n    fn is_grounded(&self) -> bool {\n        self.py + 1 < HEIGHT as i32 && self.is_solid(self.px, self.py + 1)\n    }\n\n    fn step(&mut self, cmd: char) {\n        if self.status != \"PLAY\" {\n            return;\n        }\n        self.tick += 1;\n\n        let dx = match cmd {\n            'L' | 'l' => -1,\n            'R' | 'r' => 1,\n            _ => 0,\n        };\n        if (cmd == 'J' || cmd == 'j') && self.is_grounded() {\n            self.vy = JUMP_TICKS;\n        }\n\n        let nx = self.px + dx;\n        if nx >= 0 && nx < WIDTH as i32 && !self.is_solid(nx, self.py) {\n            self.px = nx;\n        }\n\n        if self.vy > 0 {\n            if self.py > 0 && !self.is_solid(self.px, self.py - 1) {\n                self.py -= 1;\n            } else {\n                self.vy = 1;\n            }\n            self.vy -= 1;\n        } else if self.py + 1 < HEIGHT as i32 && !self.is_solid(self.px, self.py + 1) {\n            self.py += 1;\n        }\n\n        // Patrol hazard moves every 2 ticks across the ground below the ledge.\n        if self.tick % 2 == 0 {\n            let mut nex = self.enemy_x + self.enemy_dir;\n            if nex < 11 || nex > 15 {\n                self.enemy_dir = -self.enemy_dir;\n                nex = self.enemy_x + self.enemy_dir;\n            }\n            self.enemy_x = nex;\n        }\n\n        // Collect coin if player overlaps it.\n        let px = self.px;\n        let py = self.py;\n        let mut kept = Vec::new();\n        for &(cx, cy) in &self.coins {\n            if cx == px && cy == py {\n                self.coin_count += 1;\n                self.score += 100;\n            } else {\n                kept.push((cx, cy));\n            }\n        }\n        self.coins = kept;\n\n        // Hazard and goal checks.\n        if self.tile_at(self.px, self.py + 1) == '^'\n            || (self.px == self.enemy_x && self.py == 10)\n        {\n            self.status = \"OVER\";\n        } else if self.px == GOAL_X && self.py == GOAL_Y {\n            self.score += 500;\n            self.status = \"WIN\";\n        }\n    }\n\n    fn emit_frame(&self) {\n        let mut encoded = String::with_capacity(WIDTH * HEIGHT + HEIGHT);\n        for y in 0..HEIGHT {\n            if y > 0 {\n                encoded.push('|');\n            }\n            let mut row = self.base[y].clone();\n            for &(cx, cy) in &self.coins {\n                if cy == y as i32 {\n                    row[clamp_index(cx, WIDTH)] = 'o';\n                }\n            }\n            if y == 10 {\n                row[clamp_index(self.enemy_x, WIDTH)] = 'E';\n            }\n            if y as i32 == self.py {\n                row[clamp_index(self.px, WIDTH)] = 'P';\n            }\n            for ch in row {\n                encoded.push(ch);\n            }\n        }\n        println!(\n            \"@FRAME {} {} {} tick={} score={} coins={} status={}\",\n            WIDTH, HEIGHT, encoded, self.tick, self.score, self.coin_count, self.status\n        );\n        let _ = io::stdout().flush();\n    }\n}\n\nfn run_interactive() {\n    let mut game = Game::new();\n    game.emit_frame();\n\n    let stdin = io::stdin();\n    for line in stdin.lock().lines() {\n        let Ok(text) = line else {\n            break;\n        };\n        let cmd = text.trim();\n        if cmd.eq_ignore_ascii_case(\"Q\") {\n            break;\n        }\n        if cmd.eq_ignore_ascii_case(\"RESET\") {\n            game = Game::new();\n            game.emit_frame();\n            continue;\n        }\n        if let Some(ch) = cmd.chars().next() {\n            game.step(ch);\n            game.emit_frame();\n        }\n    }\n}\n\nfn run_demo_replay() {\n    let mut game = Game::new();\n    game.emit_frame();\n    for ch in DEMO_SCRIPT.chars() {\n        if game.status != \"PLAY\" {\n            break;\n        }\n        game.step(ch);\n        game.emit_frame();\n    }\n}\n\nfn main() {\n    // Wait for optional INTERACTIVE handshake on stdin; fall back to scripted replay.\n    let mut first_line = String::new();\n    let n = io::stdin().read_line(&mut first_line).unwrap_or(0);\n    if n > 0 && first_line.trim().eq_ignore_ascii_case(\"INTERACTIVE\") {\n        run_interactive();\n    } else {\n        run_demo_replay();\n    }\n}\n"
+      }
+    },
+    {
+      "id": "ray-tracer",
+      "order": 2,
+      "title": "Verified Ray Tracer",
+      "subtitle": "3 lit spheres on a checkerboard floor emitted as @PPM 96 64 P3",
+      "category": "graphics",
+      "mode": "fast_run",
+      "dialect": "rust",
+      "visual_kind": "ppm",
+      "playable": false,
+      "expected_verdict": "unproved_ok",
+      "source_ref": "docs/SPEC.md#14",
+      "prompt_md": "A self-contained ray tracer emitting `@PPM 96 64` ASCII P3 RGB values directly to stdout. Renders burnished-copper, emerald-jade, and slate-chrome spheres with hard shadows, Phong specular highlights, a checkerboard floor, and horizon fog.\n\nTweak `CAM_X`, `SUN_X`, or `SPHERE_R` at the top of `src/main.rt` and re-run.",
+      "break_it_challenge": "Shift the sun to the opposite side (`SUN_X = -3.5`) or shrink the hero sphere (`SPHERE_R = 0.55`) to flip the shadows and reflections.",
+      "break_it_patch": {
+        "file": "src/main.rt",
+        "target": "const SUN_X: f64 = 3.5;",
+        "replacement": "const SUN_X: f64 = -3.5;"
+      },
+      "kind": "demo",
+      "files": {
+        "src/main.rt": "#![dialect(Rust)]\n\n// Self-contained ray tracer emitting @PPM 96 64 (ASCII P3).\n// Tweak the camera, sun, or hero sphere radius and re-run!\n\nconst WIDTH: usize = 96;\nconst HEIGHT: usize = 64;\n\nconst CAM_X: f64 = 0.0;\nconst CAM_Y: f64 = 1.35;\nconst CAM_Z: f64 = -4.6;\n\nconst SUN_X: f64 = 3.5;\nconst SUN_Y: f64 = 5.2;\nconst SUN_Z: f64 = -3.0;\n\nconst SPHERE_R: f64 = 0.85;\n\n#[derive(Clone, Copy)]\nstruct Vec3 {\n    x: f64,\n    y: f64,\n    z: f64,\n}\n\nimpl Vec3 {\n    fn new(x: f64, y: f64, z: f64) -> Self {\n        Vec3 { x, y, z }\n    }\n    fn add(self, o: Vec3) -> Vec3 {\n        Vec3::new(self.x + o.x, self.y + o.y, self.z + o.z)\n    }\n    fn sub(self, o: Vec3) -> Vec3 {\n        Vec3::new(self.x - o.x, self.y - o.y, self.z - o.z)\n    }\n    fn scale(self, s: f64) -> Vec3 {\n        Vec3::new(self.x * s, self.y * s, self.z * s)\n    }\n    fn dot(self, o: Vec3) -> f64 {\n        self.x * o.x + self.y * o.y + self.z * o.z\n    }\n    fn norm(self) -> Vec3 {\n        let len = self.dot(self).sqrt();\n        if len > 0.0 {\n            self.scale(1.0 / len)\n        } else {\n            Vec3::new(0.0, 1.0, 0.0)\n        }\n    }\n}\n\nstruct Sphere {\n    center: Vec3,\n    radius: f64,\n    color: Vec3,\n}\n\nfn floor_i32(x: f64) -> i32 {\n    let i = x as i32;\n    if (i as f64) > x { i - 1 } else { i }\n}\n\nfn pow_int(mut base: f64, mut exp: u32) -> f64 {\n    let mut acc = 1.0;\n    while exp > 0 {\n        if exp % 2 == 1 {\n            acc *= base;\n        }\n        base *= base;\n        exp /= 2;\n    }\n    acc\n}\n\nfn hit_sphere(s: &Sphere, ro: Vec3, rd: Vec3) -> f64 {\n    let oc = ro.sub(s.center);\n    let b = oc.dot(rd);\n    let c = oc.dot(oc) - s.radius * s.radius;\n    let disc = b * b - c;\n    if disc > 0.0 {\n        let t = -b - disc.sqrt();\n        if t > 0.001 {\n            return t;\n        }\n    }\n    -1.0\n}\n\nfn to_byte(v: f64) -> i32 {\n    let scaled = (v.clamp(0.0, 1.0) * 255.0 + 0.5) as i32;\n    scaled.clamp(0, 255)\n}\n\nfn main() {\n    let cam = Vec3::new(CAM_X, CAM_Y, CAM_Z);\n    let sun = Vec3::new(SUN_X, SUN_Y, SUN_Z).norm();\n    let spheres = [\n        Sphere {\n            center: Vec3::new(0.0, SPHERE_R, 0.4),\n            radius: SPHERE_R,\n            color: Vec3::new(0.85, 0.47, 0.21), // Burnished copper\n        },\n        Sphere {\n            center: Vec3::new(-1.65, 0.55, 1.2),\n            radius: 0.55,\n            color: Vec3::new(0.28, 0.62, 0.44), // Emerald jade\n        },\n        Sphere {\n            center: Vec3::new(1.55, 0.48, 0.9),\n            radius: 0.48,\n            color: Vec3::new(0.72, 0.76, 0.83), // Slate chrome\n        },\n    ];\n\n    let aspect = WIDTH as f64 / HEIGHT as f64;\n    println!(\"@PPM {} {}\", WIDTH, HEIGHT);\n    println!(\"P3\");\n    println!(\"{} {}\", WIDTH, HEIGHT);\n    println!(\"255\");\n\n    for y in 0..HEIGHT {\n        let mut row = String::with_capacity(WIDTH * 12);\n        for x in 0..WIDTH {\n            let u = ((x as f64 + 0.5) / WIDTH as f64 - 0.5) * 2.0 * aspect * 0.65;\n            let v = (0.5 - (y as f64 + 0.5) / HEIGHT as f64) * 2.0 * 0.65;\n            let rd = Vec3::new(u, v - 0.14, 1.0).norm();\n\n            let mut best_t = 1.0e9;\n            let mut hit = false;\n            let mut hit_p = Vec3::new(0.0, 0.0, 0.0);\n            let mut hit_n = Vec3::new(0.0, 1.0, 0.0);\n            let mut hit_c = Vec3::new(0.0, 0.0, 0.0);\n\n            for s in &spheres {\n                let t = hit_sphere(s, cam, rd);\n                if t > 0.0 && t < best_t {\n                    best_t = t;\n                    hit = true;\n                    hit_p = cam.add(rd.scale(t));\n                    hit_n = hit_p.sub(s.center).norm();\n                    hit_c = s.color;\n                }\n            }\n\n            // Checkerboard ground plane at y = 0.\n            if rd.y < -0.001 {\n                let tf = -CAM_Y / rd.y;\n                if tf > 0.001 && tf < best_t {\n                    best_t = tf;\n                    hit = true;\n                    hit_p = cam.add(rd.scale(tf));\n                    hit_n = Vec3::new(0.0, 1.0, 0.0);\n                    let cx = floor_i32(hit_p.x * 1.2);\n                    let cz = floor_i32(hit_p.z * 1.2);\n                    hit_c = if (cx + cz).rem_euclid(2) == 0 {\n                        Vec3::new(0.20, 0.22, 0.27)\n                    } else {\n                        Vec3::new(0.10, 0.11, 0.14)\n                    };\n                }\n            }\n\n            let rgb = if hit {\n                let shadow_o = hit_p.add(hit_n.scale(0.005));\n                let mut shadow = 1.0;\n                for s in &spheres {\n                    if hit_sphere(s, shadow_o, sun) > 0.0 {\n                        shadow = 0.25;\n                        break;\n                    }\n                }\n                let diff = hit_n.dot(sun).max(0.0);\n                let half_v = sun.sub(rd).norm();\n                let spec = pow_int(hit_n.dot(half_v).max(0.0), 24);\n                let lit = 0.18 + 0.82 * diff * shadow;\n                let base = Vec3::new(\n                    hit_c.x * lit + 0.35 * spec * shadow,\n                    hit_c.y * lit + 0.35 * spec * shadow,\n                    hit_c.z * lit + 0.35 * spec * shadow,\n                );\n                let fog = ((best_t - 10.0) / 18.0).clamp(0.0, 1.0);\n                let sky = Vec3::new(0.09, 0.11, 0.15);\n                base.scale(1.0 - fog).add(sky.scale(fog))\n            } else {\n                let t = (rd.y * 1.6 + 0.3).clamp(0.0, 1.0);\n                Vec3::new(\n                    0.12 * (1.0 - t) + 0.05 * t,\n                    0.14 * (1.0 - t) + 0.07 * t,\n                    0.19 * (1.0 - t) + 0.11 * t,\n                )\n            };\n\n            if x > 0 {\n                row.push(' ');\n            }\n            row.push_str(&format!(\n                \"{} {} {}\",\n                to_byte(rgb.x),\n                to_byte(rgb.y),\n                to_byte(rgb.z)\n            ));\n        }\n        println!(\"{row}\");\n    }\n}\n"
+      }
+    },
+    {
+      "id": "game-of-life",
+      "order": 3,
+      "title": "Conway's Game of Life",
+      "subtitle": "Toroidal 24x16 automaton with glider, beacon, blinker, and toad",
+      "category": "simulation",
+      "mode": "fast_run",
+      "dialect": "rust",
+      "visual_kind": "life",
+      "playable": false,
+      "expected_verdict": "unproved_ok",
+      "source_ref": "rattle/tests/first_programs/game_of_life/src/main.rt",
+      "prompt_md": "Adapted from Rattle's upstream `game_of_life` test program onto a toroidal 24x16 grid. Emits 36 `@FRAME 24 16` frames with `gen=` and `pop=` telemetry tracking a glider, beacon, blinker, and toad oscillator.",
+      "break_it_challenge": "Change the survival rule from `(true, 2) | (_, 3)` to `(true, 1) | (_, 3)` and watch the pattern explode across the torus.",
+      "break_it_patch": {
+        "file": "src/main.rt",
+        "target": "matches!((*cell, self.live_neighbors(r, c)), (true, 2) | (_, 3));",
+        "replacement": "matches!((*cell, self.live_neighbors(r, c)), (true, 1) | (_, 3));"
+      },
+      "kind": "demo",
+      "files": {
+        "src/main.rt": "#![dialect(Rust)]\n\n// Toroidal 24x16 Conway's Game of Life (adapted from rattle/tests/first_programs/game_of_life).\n// Emits 36 @FRAME lines showing a glider, beacon, blinker, and toad oscillator.\n\nconst WIDTH: usize = 24;\nconst HEIGHT: usize = 16;\nconst GENERATIONS: usize = 36;\n\n#[derive(Clone, PartialEq)]\nstruct World {\n    cells: Vec<Vec<bool>>,\n}\n\nimpl World {\n    fn new(alive: &[(usize, usize)]) -> Self {\n        let mut cells = vec![vec![false; WIDTH]; HEIGHT];\n        for &(row, col) in alive {\n            cells[row % HEIGHT][col % WIDTH] = true;\n        }\n        World { cells }\n    }\n\n    /// Counts live neighbors, wrapping around all four edges.\n    fn live_neighbors(&self, row: usize, col: usize) -> u8 {\n        let mut count = 0;\n        for dr in -1..=1 {\n            for dc in -1..=1 {\n                if dr == 0 && dc == 0 {\n                    continue;\n                }\n                let r = (row as i32 + dr).rem_euclid(HEIGHT as i32) as usize;\n                let c = (col as i32 + dc).rem_euclid(WIDTH as i32) as usize;\n                if self.cells[r][c] {\n                    count += 1;\n                }\n            }\n        }\n        count\n    }\n\n    fn step(&self) -> World {\n        let mut next = self.clone();\n        for (r, row) in next.cells.iter_mut().enumerate() {\n            for (c, cell) in row.iter_mut().enumerate() {\n                *cell = matches!((*cell, self.live_neighbors(r, c)), (true, 2) | (_, 3));\n            }\n        }\n        next\n    }\n\n    fn population(&self) -> usize {\n        self.cells.iter().flatten().filter(|&&alive| alive).count()\n    }\n\n    fn emit_frame(&self, generation: usize) {\n        let mut encoded = String::with_capacity(WIDTH * HEIGHT + HEIGHT);\n        for (r, row) in self.cells.iter().enumerate() {\n            if r > 0 {\n                encoded.push('|');\n            }\n            for &alive in row {\n                encoded.push(if alive { '#' } else { '.' });\n            }\n        }\n        println!(\n            \"@FRAME {} {} {} gen={} pop={}\",\n            WIDTH,\n            HEIGHT,\n            encoded,\n            generation,\n            self.population()\n        );\n    }\n}\n\nfn main() {\n    let mut world = World::new(&[\n        // Glider (top-left)\n        (1, 2), (2, 3), (3, 1), (3, 2), (3, 3),\n        // Beacon (top-right)\n        (2, 17), (2, 18), (3, 17), (4, 20), (5, 19), (5, 20),\n        // Blinker (bottom-center)\n        (11, 10), (11, 11), (11, 12),\n        // Toad (bottom-right)\n        (10, 16), (10, 17), (10, 18), (11, 15), (11, 16), (11, 17),\n    ]);\n\n    for generation in 0..GENERATIONS {\n        world.emit_frame(generation);\n        world = world.step();\n    }\n}\n"
+      }
+    },
+    {
+      "id": "lunar-lander",
+      "order": 4,
+      "title": "Lunar Lander",
+      "subtitle": "Powered descent telemetry with proportional braking pilot",
+      "category": "simulation",
+      "mode": "fast_run",
+      "dialect": "rust",
+      "visual_kind": "telemetry",
+      "playable": false,
+      "expected_verdict": "unproved_ok",
+      "source_ref": "rattle/tests/first_programs/lunar_lander/src/main.rt",
+      "prompt_md": "Adapted from Rattle's upstream `lunar_lander` test program using dynamic dispatch (`&mut dyn Pilot`). Emits `@TELEMETRY <tick> <alt> <vel> <fuel> <thrust> <status>` lines animating free-fall coasting, ignition burn, and a soft touchdown at ~1.4 m/s.",
+      "break_it_challenge": "Delay ignition by lowering `BRAKE_ALT` from `52.0` to `25.0` and see the landing switch from `LANDED` to `CRASH`.",
+      "break_it_patch": {
+        "file": "src/main.rt",
+        "target": "const BRAKE_ALT: f64 = 52.0;",
+        "replacement": "const BRAKE_ALT: f64 = 25.0;"
+      },
+      "kind": "demo",
+      "files": {
+        "src/main.rt": "#![dialect(Rust)]\n\n// Lunar Lander powered descent telemetry (adapted from rattle/tests/first_programs/lunar_lander).\n// Emits @TELEMETRY <tick> <alt> <vel> <fuel> <thrust> <status> lines for the animated HUD.\n\nconst GRAVITY: f64 = 1.62;\nconst MAX_THRUST: f64 = 4.2;\nconst DT: f64 = 0.25;\nconst START_ALT: f64 = 120.0;\nconst START_FUEL: f64 = 42.0;\nconst BRAKE_ALT: f64 = 52.0;\n\nstruct Lander {\n    alt: f64,\n    vel: f64,\n    fuel: f64,\n}\n\ntrait Pilot {\n    fn throttle(&mut self, lander: &Lander) -> f64;\n}\n\nstruct AutoBraker;\n\nimpl Pilot for AutoBraker {\n    fn throttle(&mut self, lander: &Lander) -> f64 {\n        if lander.alt < BRAKE_ALT {\n            let target_v = 1.4 + lander.alt * 0.19;\n            ((lander.vel - target_v + 0.45) * 0.9).clamp(0.0, 1.0)\n        } else {\n            0.0\n        }\n    }\n}\n\nfn fly(pilot: &mut dyn Pilot) {\n    let mut lander = Lander {\n        alt: START_ALT,\n        vel: 0.0,\n        fuel: START_FUEL,\n    };\n\n    println!(\n        \"@TELEMETRY 0 {:.1} {:.2} {:.1} 0.00 COAST\",\n        lander.alt, lander.vel, lander.fuel\n    );\n\n    for tick in 1..200 {\n        if lander.alt <= 0.0 {\n            break;\n        }\n        let wanted = if lander.fuel > 0.0 {\n            pilot.throttle(&lander).clamp(0.0, 1.0)\n        } else {\n            0.0\n        };\n        let burn_budget = DT * 4.0;\n        let burned = (wanted * burn_budget).min(lander.fuel);\n        let actual_thrust = burned / burn_budget;\n\n        lander.fuel -= burned;\n        lander.vel += (GRAVITY - MAX_THRUST * actual_thrust) * DT;\n        lander.alt -= lander.vel * DT;\n\n        let status = if lander.alt <= 0.0 {\n            lander.alt = 0.0;\n            if lander.vel < 2.2 { \"LANDED\" } else { \"CRASH\" }\n        } else if actual_thrust > 0.05 {\n            \"BURN\"\n        } else {\n            \"COAST\"\n        };\n\n        println!(\n            \"@TELEMETRY {} {:.1} {:.2} {:.1} {:.2} {}\",\n            tick, lander.alt, lander.vel, lander.fuel, actual_thrust, status\n        );\n    }\n}\n\nfn main() {\n    let mut pilot = AutoBraker;\n    fly(&mut pilot);\n}\n"
+      }
+    },
+    {
+      "id": "bank-transfer",
+      "order": 5,
+      "title": "Bank Transfer",
+      "subtitle": "Idiomatic Result error handling in Rust dialect",
+      "category": "systems",
+      "mode": "prove_and_run",
+      "dialect": "rust",
+      "visual_kind": "none",
+      "playable": false,
+      "expected_verdict": "proved",
+      "source_ref": "rattle/tests/first_programs/bank/src/main.rt",
+      "prompt_md": "Verbatim from `rattle/tests/first_programs/bank`. Shows custom `Display` and `std::error::Error` impls, `Result` propagation with `?`, and boxed trait objects — all proven memory-safe under `#![dialect(Rust)]` with zero contracts.",
+      "break_it_challenge": "Swap the order of the destination existence check and debit inside `transfer` to notice why logical bugs still need Lesson 4's conservation contract.",
+      "break_it_patch": {
+        "file": "src/main.rt",
+        "target": "        self.account_mut(to)?;",
+        "replacement": "        // Removed pre-flight check: now debit happens before checking destination"
+      },
+      "kind": "demo",
+      "files": {
+        "src/main.rt": "#![dialect(Rust)]\n\n// Adapted verbatim from rattle/tests/first_programs/bank/src/main.rt.\n// Zero contracts required: Rattle proves memory safety automatically.\n\nuse std::fmt;\n\n#[derive(Debug)]\nenum BankError {\n    NoSuchAccount(u32),\n    InsufficientFunds { needed: u64, available: u64 },\n}\n\nimpl fmt::Display for BankError {\n    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {\n        match self {\n            BankError::NoSuchAccount(id) => write!(f, \"no account with id {id}\"),\n            BankError::InsufficientFunds { needed, available } => {\n                write!(f, \"needed {} but had {}\", dollars(*needed), dollars(*available))\n            }\n        }\n    }\n}\n\nimpl std::error::Error for BankError {}\n\nstruct Account {\n    id: u32,\n    owner: String,\n    cents: u64,\n}\n\n#[derive(Default)]\nstruct Bank {\n    accounts: Vec<Account>,\n}\n\nfn dollars(cents: u64) -> String {\n    format!(\"{}.{:02}\", cents / 100, cents % 100)\n}\n\nimpl Bank {\n    fn open(&mut self, owner: &str, cents: u64) -> u32 {\n        let id = self.accounts.len() as u32 + 1;\n        self.accounts.push(Account { id, owner: owner.to_string(), cents });\n        id\n    }\n\n    fn account_mut(&mut self, id: u32) -> Result<&mut Account, BankError> {\n        self.accounts\n            .iter_mut()\n            .find(|a| a.id == id)\n            .ok_or(BankError::NoSuchAccount(id))\n    }\n\n    fn transfer(&mut self, from: u32, to: u32, cents: u64) -> Result<(), BankError> {\n        // Make sure the destination exists before taking any money out.\n        self.account_mut(to)?;\n        let source = self.account_mut(from)?;\n        if source.cents < cents {\n            return Err(BankError::InsufficientFunds { needed: cents, available: source.cents });\n        }\n        source.cents -= cents;\n        self.account_mut(to)?.cents += cents;\n        Ok(())\n    }\n}\n\nfn main() -> Result<(), Box<dyn std::error::Error>> {\n    let mut bank = Bank::default();\n    let ines = bank.open(\"Ines\", 12_050);\n    let tomas = bank.open(\"Tomas\", 3_000);\n\n    bank.transfer(ines, tomas, 2_525)?;\n\n    for (from, to, cents) in [(tomas, ines, 90_000), (ines, 7, 100), (tomas, ines, 5)] {\n        match bank.transfer(from, to, cents) {\n            Ok(()) => println!(\"moved {} from #{from} to #{to}\", dollars(cents)),\n            Err(e) => println!(\"transfer failed: {e}\"),\n        }\n    }\n\n    for account in &bank.accounts {\n        println!(\"#{} {:<8} {:>8}\", account.id, account.owner, dollars(account.cents));\n    }\n    let total: u64 = bank.accounts.iter().map(|a| a.cents).sum();\n    println!(\"total: {}\", dollars(total));\n    Ok(())\n}\n"
+      }
+    },
+    {
+      "id": "verified-vec",
+      "order": 6,
+      "title": "Verified Vec",
+      "subtitle": "Functional list specifications on push, pop, at, and at_mut",
+      "category": "systems",
+      "mode": "prove_and_run",
+      "dialect": "rattle",
+      "visual_kind": "none",
+      "playable": false,
+      "expected_verdict": "proved",
+      "source_ref": "rattle/tests/programs/vec/vec/src/lib.rt",
+      "prompt_md": "Adapted from Rattle's real `Vec<T>` implementation. Using `unsafe impl<T> Owns`, every contract views the heap buffer as a pure mathematical `List T`.\n\nLook at `push` (`self.new ≡ self.old ++ [ value ]`), `pop` (exact empty vs last-element split), and `at` (`requires { index < length self.now }`).",
+      "break_it_challenge": "Remove `self.len += 1;` inside `push` — the postcondition `self.new ≡ self.old ++ [ value ]` catches the missing length update.",
+      "break_it_patch": {
+        "file": "src/main.rt",
+        "target": "        self.len += 1;",
+        "replacement": "        // self.len += 1;  // Bug: length never updated"
+      },
+      "kind": "demo",
+      "files": {
+        "specs/Lib.antt": "-- Vocabulary for Verified Vec contracts (from rattle/tests/programs/vec/vec/specs/Lib.antt).\npub mod Elements\npub mod Buffer\npub from Rattle.core.specs.Traits.Clone use AreClones\npub from Rattle.vec.specs.Buffer use definition\npub from Rattle.vec.specs.Elements use All, Any, IsAt\npub from RattleOwnership.References use decode_list\npub from native.List use set\n",
+        "src/main.rt": "// Functional contracts on a growable Vec (adapted from rattle/tests/programs/vec/vec/src/lib.rt).\n// Contracts see a Vec<T> as the mathematical list of its elements.\n\nuse core::marker::Owns;\nuse core::ptr::{self, NonNull};\nuse std::alloc::{allocate, deallocate};\n\npub struct Vec<T> {\n    buffer: NonNull<T>,\n    capacity: usize,\n    len: usize,\n}\n\nunsafe impl<T> Owns for Vec<T> {\n    ghost Value = { List T };\n    ghost decode = { specs.decode_list T-decode };\n    ghost agrees = { true };\n    ghost definition = { specs.definition Self-mir T-name };\n}\n\nunsafe impl<T: Send> Send for Vec<T> {}\n\nimpl<T> Vec<T> {\n    #[total]\n    pub fn new() -> Vec<T>\n        ensures { result ≡ [] }\n    {\n        Vec { buffer: allocate(0), capacity: 0, len: 0 }\n    }\n\n    #[total]\n    pub fn len(&self) -> usize\n        ensures { result ≡ length self.now }\n    {\n        self.len\n    }\n\n    #[total]\n    pub fn push(&mut self, value: T)\n        ensures { self.new ≡ self.old ++ [ value ] }\n    {\n        if self.len == self.capacity {\n            let capacity = 2 * self.len + 1;\n            let buffer = allocate::<T>(capacity);\n            unsafe { ptr::copy_nonoverlapping(self.buffer.as_ptr(), buffer.as_ptr(), self.len) };\n            unsafe { deallocate(self.buffer, self.capacity) };\n            self.buffer = buffer;\n            self.capacity = capacity;\n        }\n        unsafe { ptr::write(self.buffer.as_ptr().add(self.len), value) };\n        self.len += 1;\n    }\n\n    #[total]\n    pub fn pop(&mut self) -> Option<T>\n        ensures if_empty { result ≡ None → (self.old ≡ []) × (self.new ≡ []) }\n        ensures otherwise_last { (last : T) → result ≡ Some last → self.old ≡ self.new ++ [ last ] }\n    {\n        if self.len == 0 {\n            return None;\n        }\n        self.len -= 1;\n        Some(unsafe { ptr::read(self.buffer.as_ptr().add(self.len)) })\n    }\n\n    #[total]\n    pub fn at(&self, index: usize) -> &T\n        requires { index < length self.now }\n        ensures { specs.IsAt self.now index result.now }\n    {\n        unsafe { &*self.buffer.as_ptr().add(index) }\n    }\n\n    #[total]\n    pub fn at_mut(&mut self, index: usize) -> &mut T\n        requires { index < length self.old }\n        ensures is_element { specs.IsAt self.old index result.old }\n        ensures writes_back { self.new ≡ specs.set self.old index result.new }\n    {\n        unsafe { &mut *self.buffer.as_ptr().add(index) }\n    }\n}\n\n#[total]\nfn main() -> u8\n    ensures { result ≡ 2 }\n{\n    let mut v: Vec<u8> = Vec::new();\n    v.push(10);\n    v.push(20);\n    v.push(30);\n    let _last = v.pop();\n    v.len() as u8\n}\n"
+      }
+    },
+    {
+      "id": "antt-bag",
+      "order": 7,
+      "title": "Standalone AnTT: Cubical Bag",
+      "subtitle": "Higher inductive type proof checked directly by AnTT",
+      "category": "proof",
+      "mode": "antt_check",
+      "dialect": "rattle",
+      "visual_kind": "none",
+      "playable": false,
+      "expected_verdict": "proved",
+      "source_ref": "antt/README.md",
+      "prompt_md": "Runs **AnTT** standalone (`antt check`) without compiling a binary. Defines `Bag` as a Cartesian cubical **higher inductive type** with a path constructor `swap : x ∷ y ∷ xs ≡ y ∷ x ∷ xs`.\n\nThe proof that `sum` respects reordering reduces in one line to `add_left_comm x y (sum xs) i`, and `unfolding sum` lets `refl` verify `sum (7 ∷ 8 ∷ 9 ∷ []) ≡ 24`.",
+      "break_it_challenge": "Change `24` to `25` in the theorem `total` and re-run **AnTT Check** to watch the kernel reject the false equation.",
+      "break_it_patch": {
+        "file": "main.antt",
+        "target": "total : sum (7 ∷ 8 ∷ 9 ∷ []) ≡ 24",
+        "replacement": "total : sum (7 ∷ 8 ∷ 9 ∷ []) ≡ 25"
+      },
+      "kind": "demo",
+      "files": {
+        "main.antt": "-- Standalone AnTT cubical higher inductive type proof (from antt/README.md).\n-- Defines `Bag` (unordered finite collections of naturals) and proves that\n-- summing over a bag respects swapping any two elements.\n\nfrom std.Nat use add_left_comm, zero, ℕ, ◌+◌\nfrom std.Path use refl, ◌≡◌\n\ninfixr 5 ◌∷◌\ndata Bag : Type 0 where\n  [] : Bag\n  ◌∷◌ : ℕ → Bag → Bag\n  -- A path constructor establishing that `Bag` is unordered\n  swap : (x y : ℕ) (xs : Bag) → x ∷ y ∷ xs ≡ y ∷ x ∷ xs\n\nsum : Bag → ℕ\nsum [] = zero\nsum (x ∷ xs) = x + sum xs\n-- Goal               : sum (x ∷ y ∷ xs) ≡ sum (y ∷ x ∷ xs)\n-- Goal (normal form) : x + (y + sum xs) ≡ y + (x + sum xs)\n-- add_left_comm      : (n m k : ℕ) → n + (m + k) ≡ m + (n + k)\nsum (swap x y xs i) = add_left_comm x y (sum xs) i\n\ntotal : sum (7 ∷ 8 ∷ 9 ∷ []) ≡ 24\n-- `sum` is opaque to the normalizer unless we ask to unfold it\nunfolding sum\ntotal = refl\n"
+      }
+    }
+  ]
+}

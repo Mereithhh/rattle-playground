@@ -1,0 +1,8 @@
+-- Vocabulary for Verified Vec contracts (from rattle/tests/programs/vec/vec/specs/Lib.antt).
+pub mod Elements
+pub mod Buffer
+pub from Rattle.core.specs.Traits.Clone use AreClones
+pub from Rattle.vec.specs.Buffer use definition
+pub from Rattle.vec.specs.Elements use All, Any, IsAt
+pub from RattleOwnership.References use decode_list
+pub from native.List use set

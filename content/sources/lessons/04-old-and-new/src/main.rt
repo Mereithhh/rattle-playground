@@ -1,0 +1,38 @@
+// Plain Rattle: mutable references expose `.old` (at entry)
+// and `.new` (when the borrow ends) inside `ensures` clauses.
+
+use core::marker::Model;
+
+#[derive(Drop)]
+#[total]
+pub struct Account {
+    cents: u64,
+}
+
+impl Model for Account {
+    ghost Value = { ℕ };
+    ghost Account = { λ cents. cents };
+}
+
+#[total]
+pub fn transfer(from: &mut Account, to: &mut Account, amount: u64) -> bool
+    requires { to.old + amount ≤ 18446744073709551615 }
+    ensures { from.new + to.new ≡ from.old + to.old }
+{
+    if from.cents < amount {
+        return false;
+    }
+    from.cents -= amount;
+    to.cents += amount;
+    true
+}
+
+#[total]
+fn main() -> u8
+    ensures { result ≡ 1 }
+{
+    let mut alice = Account { cents: 100 };
+    let mut bob = Account { cents: 50 };
+    let ok = transfer(&mut alice, &mut bob, 35);
+    if ok && alice.cents == 65 && bob.cents == 85 { 1 } else { 0 }
+}

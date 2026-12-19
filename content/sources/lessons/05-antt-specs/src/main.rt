@@ -1,0 +1,17 @@
+// Implementation and contracts live in `src/main.rt`;
+// mathematical vocabulary lives in `specs/Lib.antt`;
+// proofs live in `proofs/Lib.antt` — AnTT checks them separately.
+
+#[total]
+pub fn max(x: u8, y: u8) -> u8
+    ensures { result ≡ specs.larger x y }
+{
+    if x < y { y } else { x }
+}
+
+#[total]
+fn main() -> u8
+    ensures { result ≡ 19 }
+{
+    max(7, max(19, 11))
+}

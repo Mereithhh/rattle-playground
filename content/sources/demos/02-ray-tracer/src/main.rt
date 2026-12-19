@@ -1,0 +1,205 @@
+#![dialect(Rust)]
+
+// Self-contained ray tracer emitting @PPM 96 64 (ASCII P3).
+// Tweak the camera, sun, or hero sphere radius and re-run!
+
+const WIDTH: usize = 96;
+const HEIGHT: usize = 64;
+
+const CAM_X: f64 = 0.0;
+const CAM_Y: f64 = 1.35;
+const CAM_Z: f64 = -4.6;
+
+const SUN_X: f64 = 3.5;
+const SUN_Y: f64 = 5.2;
+const SUN_Z: f64 = -3.0;
+
+const SPHERE_R: f64 = 0.85;
+
+#[derive(Clone, Copy)]
+struct Vec3 {
+    x: f64,
+    y: f64,
+    z: f64,
+}
+
+impl Vec3 {
+    fn new(x: f64, y: f64, z: f64) -> Self {
+        Vec3 { x, y, z }
+    }
+    fn add(self, o: Vec3) -> Vec3 {
+        Vec3::new(self.x + o.x, self.y + o.y, self.z + o.z)
+    }
+    fn sub(self, o: Vec3) -> Vec3 {
+        Vec3::new(self.x - o.x, self.y - o.y, self.z - o.z)
+    }
+    fn scale(self, s: f64) -> Vec3 {
+        Vec3::new(self.x * s, self.y * s, self.z * s)
+    }
+    fn dot(self, o: Vec3) -> f64 {
+        self.x * o.x + self.y * o.y + self.z * o.z
+    }
+    fn norm(self) -> Vec3 {
+        let len = self.dot(self).sqrt();
+        if len > 0.0 {
+            self.scale(1.0 / len)
+        } else {
+            Vec3::new(0.0, 1.0, 0.0)
+        }
+    }
+}
+
+struct Sphere {
+    center: Vec3,
+    radius: f64,
+    color: Vec3,
+}
+
+fn floor_i32(x: f64) -> i32 {
+    let i = x as i32;
+    if (i as f64) > x { i - 1 } else { i }
+}
+
+fn pow_int(mut base: f64, mut exp: u32) -> f64 {
+    let mut acc = 1.0;
+    while exp > 0 {
+        if exp % 2 == 1 {
+            acc *= base;
+        }
+        base *= base;
+        exp /= 2;
+    }
+    acc
+}
+
+fn hit_sphere(s: &Sphere, ro: Vec3, rd: Vec3) -> f64 {
+    let oc = ro.sub(s.center);
+    let b = oc.dot(rd);
+    let c = oc.dot(oc) - s.radius * s.radius;
+    let disc = b * b - c;
+    if disc > 0.0 {
+        let t = -b - disc.sqrt();
+        if t > 0.001 {
+            return t;
+        }
+    }
+    -1.0
+}
+
+fn to_byte(v: f64) -> i32 {
+    let scaled = (v.clamp(0.0, 1.0) * 255.0 + 0.5) as i32;
+    scaled.clamp(0, 255)
+}
+
+fn main() {
+    let cam = Vec3::new(CAM_X, CAM_Y, CAM_Z);
+    let sun = Vec3::new(SUN_X, SUN_Y, SUN_Z).norm();
+    let spheres = [
+        Sphere {
+            center: Vec3::new(0.0, SPHERE_R, 0.4),
+            radius: SPHERE_R,
+            color: Vec3::new(0.85, 0.47, 0.21), // Burnished copper
+        },
+        Sphere {
+            center: Vec3::new(-1.65, 0.55, 1.2),
+            radius: 0.55,
+            color: Vec3::new(0.28, 0.62, 0.44), // Emerald jade
+        },
+        Sphere {
+            center: Vec3::new(1.55, 0.48, 0.9),
+            radius: 0.48,
+            color: Vec3::new(0.72, 0.76, 0.83), // Slate chrome
+        },
+    ];
+
+    let aspect = WIDTH as f64 / HEIGHT as f64;
+    println!("@PPM {} {}", WIDTH, HEIGHT);
+    println!("P3");
+    println!("{} {}", WIDTH, HEIGHT);
+    println!("255");
+
+    for y in 0..HEIGHT {
+        let mut row = String::with_capacity(WIDTH * 12);
+        for x in 0..WIDTH {
+            let u = ((x as f64 + 0.5) / WIDTH as f64 - 0.5) * 2.0 * aspect * 0.65;
+            let v = (0.5 - (y as f64 + 0.5) / HEIGHT as f64) * 2.0 * 0.65;
+            let rd = Vec3::new(u, v - 0.14, 1.0).norm();
+
+            let mut best_t = 1.0e9;
+            let mut hit = false;
+            let mut hit_p = Vec3::new(0.0, 0.0, 0.0);
+            let mut hit_n = Vec3::new(0.0, 1.0, 0.0);
+            let mut hit_c = Vec3::new(0.0, 0.0, 0.0);
+
+            for s in &spheres {
+                let t = hit_sphere(s, cam, rd);
+                if t > 0.0 && t < best_t {
+                    best_t = t;
+                    hit = true;
+                    hit_p = cam.add(rd.scale(t));
+                    hit_n = hit_p.sub(s.center).norm();
+                    hit_c = s.color;
+                }
+            }
+
+            // Checkerboard ground plane at y = 0.
+            if rd.y < -0.001 {
+                let tf = -CAM_Y / rd.y;
+                if tf > 0.001 && tf < best_t {
+                    best_t = tf;
+                    hit = true;
+                    hit_p = cam.add(rd.scale(tf));
+                    hit_n = Vec3::new(0.0, 1.0, 0.0);
+                    let cx = floor_i32(hit_p.x * 1.2);
+                    let cz = floor_i32(hit_p.z * 1.2);
+                    hit_c = if (cx + cz).rem_euclid(2) == 0 {
+                        Vec3::new(0.20, 0.22, 0.27)
+                    } else {
+                        Vec3::new(0.10, 0.11, 0.14)
+                    };
+                }
+            }
+
+            let rgb = if hit {
+                let shadow_o = hit_p.add(hit_n.scale(0.005));
+                let mut shadow = 1.0;
+                for s in &spheres {
+                    if hit_sphere(s, shadow_o, sun) > 0.0 {
+                        shadow = 0.25;
+                        break;
+                    }
+                }
+                let diff = hit_n.dot(sun).max(0.0);
+                let half_v = sun.sub(rd).norm();
+                let spec = pow_int(hit_n.dot(half_v).max(0.0), 24);
+                let lit = 0.18 + 0.82 * diff * shadow;
+                let base = Vec3::new(
+                    hit_c.x * lit + 0.35 * spec * shadow,
+                    hit_c.y * lit + 0.35 * spec * shadow,
+                    hit_c.z * lit + 0.35 * spec * shadow,
+                );
+                let fog = ((best_t - 10.0) / 18.0).clamp(0.0, 1.0);
+                let sky = Vec3::new(0.09, 0.11, 0.15);
+                base.scale(1.0 - fog).add(sky.scale(fog))
+            } else {
+                let t = (rd.y * 1.6 + 0.3).clamp(0.0, 1.0);
+                Vec3::new(
+                    0.12 * (1.0 - t) + 0.05 * t,
+                    0.14 * (1.0 - t) + 0.07 * t,
+                    0.19 * (1.0 - t) + 0.11 * t,
+                )
+            };
+
+            if x > 0 {
+                row.push(' ');
+            }
+            row.push_str(&format!(
+                "{} {} {}",
+                to_byte(rgb.x),
+                to_byte(rgb.y),
+                to_byte(rgb.z)
+            ));
+        }
+        println!("{row}");
+    }
+}

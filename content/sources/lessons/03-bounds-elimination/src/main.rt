@@ -1,0 +1,25 @@
+// Plain Rattle: prove the index is in bounds once at the boundary,
+// then inspect the x86-64 O3 ASM tab for zero panic/bounds-check branches.
+
+#[total]
+pub fn read_at(data: &[u16], index: usize) -> u16
+    requires { index < length data.now }
+{
+    data[index]
+}
+
+#[total]
+pub fn sum_pair(data: &[u16], i: usize, j: usize) -> u32
+    requires { (i < length data.now) × (j < length data.now) }
+{
+    read_at(data, i) as u32 + read_at(data, j) as u32
+}
+
+#[total]
+fn main() -> u8
+    ensures { result ≡ 30 }
+{
+    let samples: [u16; 4] = [10, 20, 30, 40];
+    let total = sum_pair(&samples, 0, 1);
+    total as u8
+}

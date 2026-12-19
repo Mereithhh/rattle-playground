@@ -1,0 +1,40 @@
+// Plain Rattle: arithmetic and division create proof obligations.
+// #[total] proves the function never panics and always terminates.
+
+#[total]
+pub fn max_u8(x: u8, y: u8) -> u8
+    ensures { (result ≥ x) × (result ≥ y) × ((result ≡ x) ⊎ (result ≡ y)) }
+{
+    if x < y { y } else { x }
+}
+
+#[total]
+pub fn safe_div(n: u32, d: u32) -> u32
+    requires { d > 0 }
+    ensures { result * d ≤ n }
+{
+    n / d
+}
+
+#[total]
+pub fn clamp_u8(val: u8, lo: u8, hi: u8) -> u8
+    requires { lo ≤ hi }
+    ensures { (result ≥ lo) × (result ≤ hi) }
+{
+    if val < lo {
+        lo
+    } else if val > hi {
+        hi
+    } else {
+        val
+    }
+}
+
+#[total]
+fn main() -> u8
+    ensures { result ≡ 42 }
+{
+    let peak = max_u8(12, 42);
+    let q = safe_div(84, 2);
+    clamp_u8(q as u8, 0, peak)
+}

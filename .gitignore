@@ -1,0 +1,26 @@
+# Build artifacts
+/server/target/
+/web/node_modules/
+/web/dist/
+/infra/build/
+
+# Runtime state & databases
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+/tmp/
+/data/
+
+# Secrets & local env
+.env
+.env.*
+*.pem
+*.key
+cloudflared*.json
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/
+*.log

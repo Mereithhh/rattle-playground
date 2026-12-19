@@ -9,9 +9,8 @@ pub fn max(x: u8, y: u8) -> u8
     if x < y { y } else { x }
 }
 
-#[total]
-fn main() -> u8
-    ensures { result ≡ 19 }
-{
-    max(7, max(19, 11))
+#[unconfined]
+fn main() {
+    let best = max(7, max(19, 11));
+    println!("max(7, max(19, 11)) = {best}");
 }

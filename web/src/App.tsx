@@ -226,7 +226,9 @@ export const App: React.FC = () => {
       setDialect(lesson.dialect);
       setFiles({ ...lesson.files });
       setPristineFiles({ ...lesson.files });
-      const firstFile = Object.keys(lesson.files)[0] || 'src/main.rt';
+      const firstFile = lesson.files['src/main.rt']
+        ? 'src/main.rt'
+        : Object.keys(lesson.files)[0] || 'src/main.rt';
       setActiveFile(firstFile);
       if (updateUrl) {
         pushPath(`/lesson/${encodeURIComponent(lesson.slug)}`);

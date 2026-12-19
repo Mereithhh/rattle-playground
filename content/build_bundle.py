@@ -548,7 +548,7 @@ DEMO_SPECS: list[dict[str, Any]] = [
         "order": 6,
         "folder": "demos/06-verified-vec",
         "title": "Verified Vec",
-        "subtitle": "Functional list specifications on push, pop, at, and at_mut",
+        "subtitle": "Functional list specifications on std::vec::Vec push, pop, and len",
         "category": "systems",
         "mode": "prove_and_run",
         "dialect": "rattle",
@@ -557,19 +557,16 @@ DEMO_SPECS: list[dict[str, Any]] = [
         "expected_verdict": "proved",
         "source_ref": "rattle/tests/programs/vec/vec/src/lib.rt",
         "prompt_md": (
-            "Adapted from Rattle's real `Vec<T>` implementation. Using `unsafe impl<T> Owns`, "
-            "every contract views the heap buffer as a pure mathematical `List T`.\n\n"
-            "Look at `push` (`self.new ≡ self.old ++ [ value ]`), `pop` (exact empty vs "
-            "last-element split), and `at` (`requires { index < length self.now }`)."
+            "Uses Rattle's standard-library `Vec<T>`, which models heap storage as a pure mathematical `List T`.\n\n"
+            "Every `push` guarantees `self.new ≡ self.old ++ [ value ]`, and `pop` guarantees exact empty vs last-element behavior — so `push_three_and_pop` proves `result ≡ 2` statically."
         ),
         "break_it_challenge": (
-            "Remove `self.len += 1;` inside `push` — the postcondition "
-            "`self.new ≡ self.old ++ [ value ]` catches the missing length update."
+            "Remove one `v.push(...)` call — the postcondition `ensures { result ≡ 2 }` catches the wrong length at compile time."
         ),
         "break_it_patch": {
             "file": "src/main.rt",
-            "target": "        self.len += 1;",
-            "replacement": "        // self.len += 1;  // Bug: length never updated",
+            "target": "    v.push(30);",
+            "replacement": "    // v.push(30);  // Bug: only two pushes before pop",
         },
     },
     {

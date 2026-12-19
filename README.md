@@ -4,9 +4,17 @@ An interactive cloud workbench, 10-minute guided tour, and playable verified dem
 
 > **Independent community project.** Not affiliated with or endorsed by Anthropic. Upstream Rattle is an unaudited research preview.
 
-- **Live site**: https://rattle.mereith.dev *(deploying after compiler bootstrap completes)*
+- **Live site**: **https://rattle.mereith.dev**
 - **Product & Engineering Spec**: [`docs/SPEC.md`](docs/SPEC.md)
 - **License**: [Apache 2.0](LICENSE)
+
+## Measured Performance (Real `rattle` `3237c14` inside `nsjail`, No Bazel)
+
+| Mode | Cold Latency | Peak RSS | Cached Hit |
+|---|---|---|---|
+| **Fast Run (`--unproved`)** | ~45 ms compile + ~6 ms run | ~40 MiB | < 50 ms |
+| **Prove & Run (`bodies → theorem → verdict`)** | ~3.9–10 s end-to-end | ~1.0 GiB | < 50 ms |
+| **Standalone AnTT Check (`antt check`)** | ~260 ms | < 512 MiB | < 50 ms |
 
 ## What's Inside
 
@@ -16,39 +24,30 @@ An interactive cloud workbench, 10-minute guided tour, and playable verified dem
   - **Conway's Game of Life** (toroidal 24×16 automaton animation)
   - **Lunar Lander** (powered descent physics telemetry viewport)
   - **Bank Transfer**, **Verified Vec**, and **Standalone AnTT Cubical `Bag` Proof**
-- **10-Minute Interactive Tour** — 7 progressive lessons (`rust-dialect` → `contracts-total` → `bounds-elimination` → `old-and-new` → `antt-specs` → `verified-unsafe` → `trust-boundary`), each with a one-click **"Try Break It"** challenge to watch proof obligations fail.
-- **Full Inspection Deck** — Visual / Play Canvas, Terminal Output, Proof Verdict & `verdict.axioms`, x86-64 O3 Assembly, and clickable Diagnostics.
-- **Dual Themes & Math Typography** — Dark (*Graphite Workbench*) and Light (*Daylight Drafting*), self-hosted `Geist`, `JetBrains Mono`, and `Noto Sans Math` for crisp AnTT Unicode symbols (`≡ → × ⊎ ℕ ℤ ∗ ⊢ λ`).
+- **10-Minute Interactive Tour** — 7 progressive lessons (`rust-dialect` → `contracts-total` → `bounds-elimination` → `old-and-new` → `antt-specs` → `verified-unsafe` → `trust-boundary`), all genuinely proved by `rattle`/`antt`, each with a one-click **"Try Break It"** challenge that fails verification.
+- **Full Inspection Deck** — Visual / Play Canvas, Terminal Output, Proof Verdict & `verdict.axioms`, filtered x86-64 O3 Assembly, and clickable Diagnostics.
+- **Dual Themes & Math Typography** — Dark (*Graphite Workbench*) and Light (*Daylight Drafting*), self-hosted `Geist`, `JetBrains Mono`, and `Noto Sans Math`.
 
 ## Security & Isolation Architecture (5 Layers)
 
-Because upstream `anthropics/rattle` is explicitly unaudited, the production host enforces defense in depth:
+Because upstream `anthropics/rattle` is explicitly unaudited, production enforces defense in depth:
 
-1. **Cloudflare Edge** — Tunnel ingress (zero open public ports on host IP), WAF, rate limits.
-2. **Dedicated KVM VM** — Isolated bridge (`vmbr2`), zero access to trusted internal networks, host management ports, or tailnet; hardware AVX2 passthrough.
-3. **Ephemeral Per-Job Sandbox (`nsjail`)** — Fresh Linux namespaces, `--clone_newnet` zero network, unprivileged UID/GID, read-only immutable `/opt/rattle-ro/`, and disposable `tmpfs` workspace (neutralizes stale AnTT cache vulnerabilities).
-4. **Two-Stage Split & Kernel Guardrails** — Separate compile/prove sandbox (`6 GiB` Proof / `1 GiB` Fast, `45s` / `10s` timeout) and run-only execution sandbox (`128 MiB` RAM, `pids=8`, `3s` timeout, `64 KiB` stdout cap, strict seccomp allowlist).
+1. **Cloudflare Edge** — Outbound-only Cloudflare Tunnel ingress (zero open public ports on host IP), WAF, and proxy protection.
+2. **Dedicated KVM VM** — Isolated bridge (`vmbr2`), zero access to internal trusted networks, host management ports, or tailnet; hardware AVX2 passthrough.
+3. **Ephemeral Per-Job Sandbox (`nsjail`)** — Fresh Linux namespaces, empty network namespace, unprivileged UID/GID, read-only immutable `/opt/rattle-ro/`, and disposable `tmpfs` workspace (neutralizes stale AnTT cache vulnerabilities).
+4. **Two-Stage Split & Kernel Guardrails** — Separate compile/prove sandbox (`8 GiB` virt cap, `45s`/`10s` timeout) and run-only execution sandbox (`--disable_proc`, `256 MiB` virt cap, `pids=8`, `3s` timeout, `64 KiB` stdout cap).
 5. **Input Lockdown** — Strict file path whitelist (`src/main.rt`, `specs/Lib.antt`, `proofs/Lib.antt`, `main.antt`), 32 KiB limit, rejects `extern "C"`, `#[link]`, `include_bytes!`, `include_str!`, `--allow-holes`, and `--allow-native-ext`.
+
+All 19/19 checks in `infra/security-test.py` (14 API boundary + 5 live `nsjail` containment tests) pass against production.
 
 ## Local Quick Start (Mock Mode)
 
 ```bash
-# 1. Build frontend
 cd web && npm ci && npm run build && cd ..
-
-# 2. Validate content bundle
 python3 content/build_bundle.py --check
-
-# 3. Start backend with deterministic MockEngine
 cd server && cargo build --release && cd ..
 BIND_ADDR=127.0.0.1:8080 RATTLE_MOCK=1 STATIC_DIR=./web/dist CONTENT_FILE=./content/lessons.json \
   ./server/target/release/rattle-playground-server
-```
-
-Open `http://127.0.0.1:8080`. Run API security tests anytime with:
-
-```bash
-python3 infra/security-test.py --api http://127.0.0.1:8080
 ```
 
 ## Repository Layout

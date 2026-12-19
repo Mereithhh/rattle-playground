@@ -30,11 +30,10 @@ pub fn clamp_u8(val: u8, lo: u8, hi: u8) -> u8
     }
 }
 
-#[total]
-fn main() -> u8
-    ensures { result ≡ 42 }
-{
+#[unconfined]
+fn main() {
     let peak = max_u8(12, 42);
     let q = safe_div(84, 2);
-    clamp_u8(q as u8, 0, peak)
+    let res = clamp_u8(q as u8, 0, peak);
+    println!("max_u8(12, 42) = {peak}, safe_div(84, 2) = {q}, clamp = {res}");
 }

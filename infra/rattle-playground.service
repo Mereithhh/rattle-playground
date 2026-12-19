@@ -16,6 +16,7 @@ Environment=DB_PATH=/var/lib/rattle-playground/rattle-playground.sqlite
 Environment=RATTLE_RO_DIR=/opt/rattle-ro
 Environment=RATTLE_COMMIT=3237c14
 Environment=BIN_DIR=/tmp/rattle-bins
+Environment=TMPDIR=/var/lib/rattle-playground/tmp
 Environment=BIN_TTL_SECS=600
 Environment=RATTLE_MOCK=0
 Environment=RUST_LOG=info,tower_http=info
@@ -31,7 +32,7 @@ ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=/var/lib/rattle-playground /tmp/rattle-bins
 ReadOnlyPaths=/opt/rattle-ro /opt/rattle-playground/web/dist /opt/rattle-playground/content
-ProtectKernelTunables=true
+ProtectKernelTunables=false
 ProtectKernelModules=true
 ProtectControlGroups=false
 RestrictSUIDSGID=true

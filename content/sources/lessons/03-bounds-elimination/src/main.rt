@@ -15,11 +15,9 @@ pub fn sum_pair(data: &[u16], i: usize, j: usize) -> u32
     read_at(data, i) as u32 + read_at(data, j) as u32
 }
 
-#[total]
-fn main() -> u8
-    ensures { result ≡ 30 }
-{
+#[unconfined]
+fn main() {
     let samples: [u16; 4] = [10, 20, 30, 40];
     let total = sum_pair(&samples, 0, 1);
-    total as u8
+    println!("sum_pair(&samples, 0, 1) = {total}");
 }

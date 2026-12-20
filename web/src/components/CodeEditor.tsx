@@ -67,8 +67,8 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   const isAnttFile = currentFile.endsWith('.antt');
   const isPlainRattle =
     currentFile.endsWith('.rt') && !currentContent.includes('#![dialect(Rust)]');
-  const [symbolsOpen, setSymbolsOpen] = useState(false);
-  const showSymbolBar = symbolsOpen || isAnttFile || isPlainRattle;
+  const [symbolsOverride, setSymbolsOverride] = useState<boolean | null>(null);
+  const showSymbolBar = symbolsOverride ?? (isAnttFile || isPlainRattle);
 
   const insertSymbol = (symbol: string) => {
     const editor = editorRef.current;
@@ -120,9 +120,11 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
     const model = editor.getModel();
     if (!model) return;
 
-    const fileDiags = diagnostics.filter(
-      (d) => !d.file || d.file === currentFile || currentFile.endsWith(d.file),
-    );
+    const normFile = (f?: string) => (f || '').replace(/^\/work\//, '').replace(/^\.\//, '');
+    const fileDiags = diagnostics.filter((d) => {
+      const df = normFile(d.file);
+      return !df || df === currentFile || currentFile.endsWith(df);
+    });
     const markers: Monaco.editor.IMarkerData[] = fileDiags.map((d) => {
       const startLine = Math.max(1, d.line || 1);
       const startCol = Math.max(1, d.col || 1);
@@ -168,11 +170,10 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
         <div className="flex items-center h-full">
           {filenames.map((name) => {
             const active = name === currentFile;
-            const errCount = diagnostics.filter(
-              (d) =>
-                d.severity === 'error' &&
-                (d.file === name || name.endsWith(d.file || '')),
-            ).length;
+            const errCount = diagnostics.filter((d) => {
+              const df = (d.file || '').replace(/^\/work\//, '').replace(/^\.\//, '');
+              return d.severity === 'error' && (df === name || (df !== '' && name.endsWith(df)));
+            }).length;
             const isAntt = name.endsWith('.antt');
             return (
               <button
@@ -225,7 +226,8 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
           )}
           <button
             type="button"
-            onClick={() => setSymbolsOpen((v) => !v)}
+            onClick={() => setSymbolsOverride((prev) => !(prev ?? (isAnttFile || isPlainRattle)))}
+            aria-pressed={showSymbolBar}
             title="Toggle AnTT math symbols bar (or type \ in editor)"
             className={`flex items-center gap-1 border px-1.5 py-0.5 text-[11px] font-mono-math transition-colors cursor-pointer ${
               showSymbolBar

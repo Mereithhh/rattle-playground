@@ -106,6 +106,7 @@ export const App: React.FC = () => {
   const [stageEvent, setStageEvent] = useState<StageEvent | null>(null);
   const [result, setResult] = useState<ExecutionResult | null>(null);
   const [execError, setExecError] = useState<{ message: string; recovery?: string } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [jumpTarget, setJumpTarget] = useState<{
     file: string;
     line: number;
@@ -218,6 +219,9 @@ export const App: React.FC = () => {
       setFiles({ ...demo.files });
       setPristineFiles({ ...demo.files });
       setActiveFile(defaultFileFor(demo.files));
+      setResult(null);
+      setExecError(null);
+      if (updateUrl) setNotice(null);
       if (updateUrl) {
         pushPath(demo.slug === 'rattle-jump' ? '/' : `/demo/${encodeURIComponent(demo.slug)}`);
       }
@@ -244,6 +248,9 @@ export const App: React.FC = () => {
       setFiles({ ...lesson.files });
       setPristineFiles({ ...lesson.files });
       setActiveFile(defaultFileFor(lesson.files));
+      setResult(null);
+      setExecError(null);
+      if (updateUrl) setNotice(null);
       if (updateUrl) {
         pushPath(`/lesson/${encodeURIComponent(lesson.slug)}`);
       }
@@ -300,6 +307,7 @@ export const App: React.FC = () => {
           }
           return;
         } catch {
+          setNotice(`Shared snippet "${route.id}" was not found. Loaded default Rattle Jump demo.`);
           // Fall through to default landing demo
         }
       }
@@ -444,8 +452,9 @@ export const App: React.FC = () => {
   };
 
   const handleJumpToDiagnostic = (diag: Diagnostic) => {
+    const norm = (diag.file || '').replace(/^\/work\//, '').replace(/^\.\//, '');
     const target =
-      Object.keys(files).find((k) => k === diag.file || k.endsWith(diag.file || '')) ||
+      Object.keys(files).find((k) => k === norm || (norm !== '' && k.endsWith(norm))) ||
       activeFile;
     setActiveFile(target);
     if (isMobile) setMobilePane('editor');
@@ -494,6 +503,27 @@ export const App: React.FC = () => {
         onShare={handleShare}
         apiOffline={apiOffline}
       />
+
+      {notice && (
+        <div
+          role="status"
+          className="flex shrink-0 items-center justify-between gap-3 border-b px-3.5 py-1.5 text-[12px]"
+          style={{
+            borderColor: 'var(--verdict-warning)',
+            backgroundColor: 'var(--verdict-warning-soft)',
+            color: 'var(--ink)',
+          }}
+        >
+          <span>{notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="shrink-0 text-[11px] font-semibold text-muted hover:text-ink cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Main Workbench Area */}
       {isMobile ? (

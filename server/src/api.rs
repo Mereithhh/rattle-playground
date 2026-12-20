@@ -7,15 +7,15 @@ use std::time::Duration;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::sse::{Event, KeepAlive, Sse};
-use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::response::{Html, IntoResponse, Response};
+use axum::routing::{any, get, post};
 use axum::{Json, Router};
 use futures_util::stream::{self, Stream};
 use futures_util::StreamExt;
 use tokio::sync::{broadcast, RwLock, Semaphore};
 use tokio_stream::wrappers::BroadcastStream;
 use tower_http::cors::{Any, CorsLayer};
-use tower_http::services::{ServeDir, ServeFile};
+use tower_http::services::ServeDir;
 use tower_http::trace::TraceLayer;
 use ulid::Ulid;
 
@@ -72,7 +72,8 @@ impl AppState {
 pub fn build_router(state: AppState) -> Router {
     let static_dir = state.config.static_dir.clone();
     let index_file = static_dir.join("index.html");
-    let serve_dir = ServeDir::new(static_dir).not_found_service(ServeFile::new(index_file));
+    let serve_dir = ServeDir::new(static_dir);
+    let fallback_index = index_file.clone();
 
     let cors = CorsLayer::new()
         .allow_origin(Any)
@@ -88,10 +89,32 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/play/:id", get(ws_play_handler))
         .route("/api/v1/share", post(share_create_handler))
         .route("/api/v1/share/:id", get(share_get_handler))
-        .fallback_service(serve_dir)
+        .route("/api/*path", any(api_not_found_handler))
+        .fallback_service(serve_dir.fallback(get(move || {
+            let path = fallback_index.clone();
+            async move { spa_index_handler(path).await }
+        })))
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
+}
+
+async fn api_not_found_handler() -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        Json(ApiErrorBody {
+            error: "API endpoint not found.".to_string(),
+            recovery: "Check the request path and try again.".to_string(),
+        }),
+    )
+        .into_response()
+}
+
+async fn spa_index_handler(index_file: std::path::PathBuf) -> Response {
+    match tokio::fs::read_to_string(&index_file).await {
+        Ok(html) => (StatusCode::OK, Html(html)).into_response(),
+        Err(_) => (StatusCode::NOT_FOUND, "index.html not found").into_response(),
+    }
 }
 
 async fn health_handler(State(state): State<AppState>) -> Json<HealthResponse> {
@@ -622,5 +645,53 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(get_resp.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn spa_deep_links_return_200_and_unknown_api_returns_404() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("index.html"), "<html>ok</html>").unwrap();
+        let cfg = AppConfig {
+            bind_addr: "127.0.0.1:0".to_string(),
+            static_dir: dir.path().to_path_buf(),
+            content_file: "/tmp/nonexistent-lessons.json".into(),
+            db_path: ":memory:".into(),
+            mock_mode: true,
+            rattle_ro_dir: "/opt/rattle-ro".into(),
+            rattle_commit: "3237c14".to_string(),
+            bin_ttl_secs: 600,
+            public_base_url: "https://rattle.mereith.dev".to_string(),
+            bin_dir: "/tmp/rattle-bins-test".into(),
+            play_bins_dir: "/tmp/rattle-play-bins-test".into(),
+        };
+        let state = AppState::new(
+            cfg,
+            CacheStore::open_in_memory().unwrap(),
+            Arc::new(MockEngine::fast_for_test("3237c14".to_string())),
+        );
+        let app = build_router(state);
+
+        let spa_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/demo/symbolic-math")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(spa_resp.status(), StatusCode::OK);
+
+        let api_resp = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/does-not-exist")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(api_resp.status(), StatusCode::NOT_FOUND);
     }
 }

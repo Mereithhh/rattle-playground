@@ -34,11 +34,11 @@ export const ExplainerModal: React.FC<ExplainerModalProps> = ({
       aria-labelledby="explainer-title"
     >
       <div
-        className="popover-surface w-full max-w-2xl max-h-[88vh] overflow-y-auto bg-surface"
+        className="popover-surface flex flex-col w-full max-w-2xl max-h-[88vh] overflow-hidden bg-surface"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
+        <div className="shrink-0 flex items-center justify-between border-b border-line px-5 py-3">
           <div>
             <h2 id="explainer-title" className="text-[16px] font-semibold text-ink">
               What is Rattle? (30-Second Guide)
@@ -58,7 +58,7 @@ export const ExplainerModal: React.FC<ExplainerModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-5 space-y-5 text-[14px] leading-relaxed text-ink">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3.5 text-[13.5px] leading-relaxed text-ink">
           <p className="text-muted">
             <strong className="text-ink font-semibold">Rattle</strong> is a Rust-like systems
             language whose compiler emits <strong className="text-ink font-semibold">machine-checked proofs</strong> in{' '}
@@ -127,7 +127,7 @@ export const ExplainerModal: React.FC<ExplainerModalProps> = ({
 
           {/* Honest Caveats */}
           <div
-            className="flex gap-2.5 border p-3 text-[12px] leading-snug"
+            className="flex gap-2.5 border p-2.5 text-[12px] leading-snug"
             style={{
               borderColor: 'var(--verdict-warning)',
               backgroundColor: 'var(--verdict-warning-soft)',
@@ -150,37 +150,37 @@ export const ExplainerModal: React.FC<ExplainerModalProps> = ({
               </p>
             </div>
           </div>
+        </div>
 
-          {/* Quick Jump Actions */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-line">
-            <div className="flex items-center gap-2 text-[12px] text-muted">
-              <ShieldCheck className="h-4 w-4 text-proved" strokeWidth={1.75} />
-              <span>Cached presets run in &lt;50ms.</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onJumpToLesson('rust-dialect');
-                }}
-                className="flex h-8 items-center gap-1.5 border border-line bg-surface-elevated px-3 text-[12px] font-semibold text-ink hover:border-accent cursor-pointer"
-              >
-                <BookOpen className="h-3.5 w-3.5" strokeWidth={1.75} />
-                <span>Start Lesson 1</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onJumpToDemo('rattle-jump');
-                }}
-                className="flex h-8 items-center gap-1.5 bg-accent px-3 text-[12px] font-semibold text-accent-ink hover:opacity-90 cursor-pointer"
-              >
-                <Gamepad2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                <span>Open Rattle Jump</span>
-              </button>
-            </div>
+        {/* Pinned Footer Actions */}
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-t border-line bg-canvas px-5 py-3">
+          <div className="flex items-center gap-2 text-[12px] text-muted">
+            <ShieldCheck className="h-4 w-4 text-proved" strokeWidth={1.75} />
+            <span>Cached presets run in &lt;50ms.</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onJumpToLesson('rust-dialect');
+              }}
+              className="flex h-8 items-center gap-1.5 border border-line bg-surface-elevated px-3 text-[12px] font-semibold text-ink hover:border-accent cursor-pointer"
+            >
+              <BookOpen className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <span>Start Lesson 1</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onJumpToDemo('rattle-jump');
+              }}
+              className="flex h-8 items-center gap-1.5 bg-accent px-3 text-[12px] font-semibold text-accent-ink hover:opacity-90 cursor-pointer"
+            >
+              <Gamepad2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <span>Open Rattle Jump</span>
+            </button>
           </div>
         </div>
       </div>

@@ -404,12 +404,12 @@ DEMO_SPECS: list[dict[str, Any]] = [
         "title": "Rattle Jump",
         "subtitle": "Playable 24x12 verified side-scroller with coins, spikes, and patrol hazard",
         "category": "game",
-        "mode": "fast_run",
+        "mode": "prove_and_run",
         "dialect": "rust",
         "visual_kind": "platformer",
         "playable": True,
         "controls": ["L", "R", "J", "N", "RESET", "Q"],
-        "expected_verdict": "unproved_ok",
+        "expected_verdict": "proved",
         "source_ref": "docs/SPEC.md#14",
         "prompt_md": (
             "A Mario-inspired 24x12 platformer written in `#![dialect(Rust)]` Rattle. "
@@ -429,17 +429,46 @@ DEMO_SPECS: list[dict[str, Any]] = [
         },
     },
     {
-        "id": "ray-tracer",
+        "id": "symbolic-math",
         "order": 2,
+        "folder": "demos/08-symbolic-math",
+        "title": "Symbolic Math Proofs (AnTT)",
+        "subtitle": "Inductive theorems (∀ n : ℕ, 2n ≡ n + n) & cubical path algebra in <300ms",
+        "category": "proof",
+        "mode": "antt_check",
+        "dialect": "rattle",
+        "visual_kind": "none",
+        "playable": False,
+        "expected_verdict": "proved",
+        "source_ref": "antt/lib/src/Nat.antt",
+        "prompt_md": (
+            "Runs **AnTT** directly on pure mathematical theorems using **0 axioms** and no native binary.\n\n"
+            "Proves universal induction (`double_eq_add : (n : ℕ) → double n ≡ n + n`), "
+            "equational path composition (`∙`, `sym`, `ap` in `add_reverse`), and normalizes "
+            "`sum_odd 5 ≡ 25` (`1 + 3 + 5 + 7 + 9 = 5²`)."
+        ),
+        "break_it_challenge": (
+            "Change the expected sum from `25` to `26` in `sum_odd_5` and click **Check AnTT** "
+            "to see the kernel reject the false equation."
+        ),
+        "break_it_patch": {
+            "file": "main.antt",
+            "target": "sum_odd_5 : sum_odd 5 ≡ 25",
+            "replacement": "sum_odd_5 : sum_odd 5 ≡ 26",
+        },
+    },
+    {
+        "id": "ray-tracer",
+        "order": 3,
         "folder": "demos/02-ray-tracer",
         "title": "Verified Ray Tracer",
         "subtitle": "3 lit spheres on a checkerboard floor emitted as @PPM 96 64 P3",
         "category": "graphics",
-        "mode": "fast_run",
+        "mode": "prove_and_run",
         "dialect": "rust",
         "visual_kind": "ppm",
         "playable": False,
-        "expected_verdict": "unproved_ok",
+        "expected_verdict": "proved",
         "source_ref": "docs/SPEC.md#14",
         "prompt_md": (
             "A self-contained ray tracer emitting `@PPM 96 64` ASCII P3 RGB values "
@@ -460,16 +489,16 @@ DEMO_SPECS: list[dict[str, Any]] = [
     },
     {
         "id": "game-of-life",
-        "order": 3,
+        "order": 4,
         "folder": "demos/03-game-of-life",
         "title": "Conway's Game of Life",
         "subtitle": "Toroidal 24x16 automaton with glider, beacon, blinker, and toad",
         "category": "simulation",
-        "mode": "fast_run",
+        "mode": "prove_and_run",
         "dialect": "rust",
         "visual_kind": "life",
         "playable": False,
-        "expected_verdict": "unproved_ok",
+        "expected_verdict": "proved",
         "source_ref": "rattle/tests/first_programs/game_of_life/src/main.rt",
         "prompt_md": (
             "Adapted from Rattle's upstream `game_of_life` test program onto a toroidal "
@@ -488,16 +517,16 @@ DEMO_SPECS: list[dict[str, Any]] = [
     },
     {
         "id": "lunar-lander",
-        "order": 4,
+        "order": 5,
         "folder": "demos/04-lunar-lander",
         "title": "Lunar Lander",
         "subtitle": "Powered descent telemetry with proportional braking pilot",
         "category": "simulation",
-        "mode": "fast_run",
+        "mode": "prove_and_run",
         "dialect": "rust",
         "visual_kind": "telemetry",
         "playable": False,
-        "expected_verdict": "unproved_ok",
+        "expected_verdict": "proved",
         "source_ref": "rattle/tests/first_programs/lunar_lander/src/main.rt",
         "prompt_md": (
             "Adapted from Rattle's upstream `lunar_lander` test program using dynamic "
@@ -517,7 +546,7 @@ DEMO_SPECS: list[dict[str, Any]] = [
     },
     {
         "id": "bank-transfer",
-        "order": 5,
+        "order": 6,
         "folder": "demos/05-bank-transfer",
         "title": "Bank Transfer",
         "subtitle": "Idiomatic Result error handling in Rust dialect",
@@ -545,7 +574,7 @@ DEMO_SPECS: list[dict[str, Any]] = [
     },
     {
         "id": "verified-vec",
-        "order": 6,
+        "order": 7,
         "folder": "demos/06-verified-vec",
         "title": "Verified Vec",
         "subtitle": "Functional list specifications on std::vec::Vec push, pop, and len",
@@ -571,7 +600,7 @@ DEMO_SPECS: list[dict[str, Any]] = [
     },
     {
         "id": "antt-bag",
-        "order": 7,
+        "order": 8,
         "folder": "demos/07-antt-bag",
         "title": "Standalone AnTT: Cubical Bag",
         "subtitle": "Higher inductive type proof checked directly by AnTT",
@@ -628,8 +657,8 @@ def build_bundle() -> tuple[dict[str, Any], list[tuple[str, str, int]]]:
 
     if len(lessons) != 7:
         raise ValueError(f"Expected 7 lessons, got {len(lessons)}")
-    if len(demos) != 7:
-        raise ValueError(f"Expected 7 demos, got {len(demos)}")
+    if len(demos) != 8:
+        raise ValueError(f"Expected 8 demos, got {len(demos)}")
     if demos[0]["id"] != "rattle-jump" or not demos[0]["playable"]:
         raise ValueError("demos[0] must be playable rattle-jump")
 
@@ -673,7 +702,7 @@ def main() -> int:
                 file=sys.stderr,
             )
             return 1
-        print(f"OK: {OUT_FILE.name} verified (7 lessons + 7 demos, all patches & rules passed)")
+        print(f"OK: {OUT_FILE.name} verified ({len(bundle['lessons'])} lessons + {len(bundle['demos'])} demos, all patches & rules passed)")
     else:
         OUT_FILE.write_text(rendered, encoding="utf-8")
         print(f"WROTE: {OUT_FILE} ({len(rendered.encode('utf-8'))} bytes)")

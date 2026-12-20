@@ -46,7 +46,11 @@ async fn main() {
     )
     .expect("failed to initialize SQLite cache");
 
-    let bin_store = BinStore::new(config.bin_dir.clone(), config.bin_ttl_secs);
+    let bin_store = BinStore::new(
+        config.bin_dir.clone(),
+        config.play_bins_dir.clone(),
+        config.bin_ttl_secs,
+    );
     let cleanup_store = bin_store.clone();
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(60));

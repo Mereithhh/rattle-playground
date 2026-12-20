@@ -166,6 +166,8 @@ export interface Demo {
   visual_hint?: 'platformer' | 'life' | 'ppm' | 'lander' | 'none';
   featured?: boolean;
   what_this_proves?: string;
+  break_it_prompt?: string;
+  break_it_patch?: BreakItPatch;
 }
 
 export interface LessonsPayload {

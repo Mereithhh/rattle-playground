@@ -25,7 +25,9 @@ use crate::models::{
     HealthResponse, ShareRequest, StageEvent,
 };
 use crate::runner::{ExecutionEngine, JobEvent, JobRequest};
-use crate::validate::{compute_cache_key, compute_share_hash, validate_files};
+use crate::validate::{
+    compute_cache_key, compute_share_hash, validate_files, validate_mode_files,
+};
 use crate::ws_play::ws_play_handler;
 
 pub const FAST_CONCURRENCY: usize = 4;
@@ -82,6 +84,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/lessons", get(lessons_handler))
         .route("/api/v1/execute", post(execute_handler))
         .route("/api/v1/jobs/:id/stream", get(job_stream_handler))
+        .route("/api/v1/play/prepare", post(play_prepare_handler))
         .route("/api/v1/play/:id", get(ws_play_handler))
         .route("/api/v1/share", post(share_create_handler))
         .route("/api/v1/share/:id", get(share_get_handler))
@@ -134,6 +137,9 @@ async fn execute_handler(
     if let Err(err) = validate_files(&req.files) {
         return (StatusCode::BAD_REQUEST, Json(err.into_body())).into_response();
     }
+    if let Err(err) = validate_mode_files(req.mode, &req.files) {
+        return (StatusCode::BAD_REQUEST, Json(err.into_body())).into_response();
+    }
 
     let cache_key = compute_cache_key(
         &state.config.rattle_commit,
@@ -144,6 +150,11 @@ async fn execute_handler(
 
     // Layer 0: SQLite content-addressed cache hit
     if let Ok(Some(cached)) = state.cache.get_cache(cache_key.clone()).await {
+        if cached.playable {
+            if let Some(ref jid) = cached.job_id {
+                state.engine.restore_playable(&cache_key, jid);
+            }
+        }
         return (StatusCode::OK, Json(cached)).into_response();
     }
 
@@ -188,6 +199,7 @@ async fn execute_handler(
 
     let job_req = JobRequest {
         job_id: job_id.clone(),
+        cache_key: cache_key.clone(),
         mode: req.mode,
         dialect: req.dialect,
         files: req.files,
@@ -262,6 +274,53 @@ async fn execute_handler(
         .into_response()
 }
 
+async fn play_prepare_handler(
+    State(state): State<AppState>,
+    Json(req): Json<ExecuteRequest>,
+) -> Response {
+    if let Err(err) = validate_files(&req.files) {
+        return (StatusCode::BAD_REQUEST, Json(err.into_body())).into_response();
+    }
+    if !req.files.contains_key("src/main.rt") {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(ApiErrorBody {
+                error: "Interactive play requires src/main.rt.".to_string(),
+                recovery: "Select a playable Rattle demo such as Rattle Jump.".to_string(),
+            }),
+        )
+            .into_response();
+    }
+    let cache_key = compute_cache_key(
+        &state.config.rattle_commit,
+        req.mode,
+        req.dialect,
+        &req.files,
+    );
+    let candidate_id = if let Ok(Some(cached)) = state.cache.get_cache(cache_key.clone()).await {
+        cached.job_id.unwrap_or_else(|| Ulid::new().to_string())
+    } else {
+        Ulid::new().to_string()
+    };
+
+    let _permit = state.fast_sem.acquire().await.ok();
+    match state
+        .engine
+        .ensure_playable_binary(&cache_key, &candidate_id, &req)
+        .await
+    {
+        Ok(job_id) => (StatusCode::OK, Json(serde_json::json!({ "job_id": job_id }))).into_response(),
+        Err(msg) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ApiErrorBody {
+                error: msg,
+                recovery: "Re-run the demo or try Replay mode.".to_string(),
+            }),
+        )
+            .into_response(),
+    }
+}
+
 async fn job_stream_handler(
     Path(id): Path<String>,
     State(state): State<AppState>,
@@ -326,6 +385,9 @@ async fn share_create_handler(
     Json(req): Json<ShareRequest>,
 ) -> Response {
     if let Err(err) = validate_files(&req.files) {
+        return (StatusCode::BAD_REQUEST, Json(err.into_body())).into_response();
+    }
+    if let Err(err) = validate_mode_files(req.mode, &req.files) {
         return (StatusCode::BAD_REQUEST, Json(err.into_body())).into_response();
     }
     let content_hash = compute_share_hash(req.mode, req.dialect, &req.files);
@@ -404,6 +466,7 @@ mod tests {
             bin_ttl_secs: 600,
             public_base_url: "https://rattle.mereith.dev".to_string(),
             bin_dir: "/tmp/rattle-bins-test".into(),
+            play_bins_dir: "/tmp/rattle-play-bins-test".into(),
         };
         let cache = CacheStore::open_in_memory().unwrap();
         let engine = Arc::new(MockEngine::fast_for_test("3237c14".to_string()));
@@ -425,6 +488,31 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(lessons.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn play_prepare_returns_job_id() {
+        let app = build_router(test_state());
+        let body = serde_json::json!({
+            "mode": "prove_and_run",
+            "dialect": "rust",
+            "files": { "src/main.rt": "fn main() {}" }
+        });
+        let resp = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/play/prepare")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), 4096).await.unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(val.get("job_id").and_then(|v| v.as_str()).map(|s| !s.is_empty()).unwrap_or(false));
     }
 
     #[tokio::test]

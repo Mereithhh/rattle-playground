@@ -12,8 +12,8 @@ use crate::runner::mock::PlatformerState;
 use crate::runner::sandbox::spawn_interactive_sandbox;
 use crate::validate::is_safe_job_id;
 
-const MAX_SESSION_SECS: u64 = 60;
-const IDLE_TIMEOUT_SECS: u64 = 15;
+const MAX_SESSION_SECS: u64 = 180;
+const IDLE_TIMEOUT_SECS: u64 = 45;
 
 pub async fn ws_play_handler(
     ws: WebSocketUpgrade,
@@ -165,11 +165,14 @@ async fn run_sandbox_play_session(mut socket: WebSocket, bin_path: std::path::Pa
     let mut lines = BufReader::new(stdout).lines();
     let started = Instant::now();
     let mut last_input = Instant::now();
-    let mut guard_tick = tokio::time::interval(Duration::from_secs(1));
+    let mut tick_timer = tokio::time::interval(Duration::from_millis(180));
+    tick_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut pending_cmd: Option<&'static str> = None;
+    let mut game_over = false;
 
     loop {
         tokio::select! {
-            _ = guard_tick.tick() => {
+            _ = tick_timer.tick() => {
                 if started.elapsed() >= Duration::from_secs(MAX_SESSION_SECS)
                     || last_input.elapsed() >= Duration::from_secs(IDLE_TIMEOUT_SECS)
                 {
@@ -178,10 +181,24 @@ async fn run_sandbox_play_session(mut socket: WebSocket, bin_path: std::path::Pa
                     let _ = socket.close().await;
                     return;
                 }
+                if !game_over {
+                    let cmd = pending_cmd.take().unwrap_or("N");
+                    let payload = format!("{cmd}\n");
+                    if stdin.write_all(payload.as_bytes()).await.is_err() {
+                        let _ = child.kill().await;
+                        return;
+                    }
+                    let _ = stdin.flush().await;
+                }
             }
             line_res = lines.next_line() => {
                 match line_res {
                     Ok(Some(line)) => {
+                        if line.contains("status=WIN") || line.contains("status=OVER") {
+                            game_over = true;
+                        } else if line.contains("status=PLAY") {
+                            game_over = false;
+                        }
                         if socket.send(Message::Text(line)).await.is_err() {
                             let _ = child.kill().await;
                             return;
@@ -198,16 +215,30 @@ async fn run_sandbox_play_session(mut socket: WebSocket, bin_path: std::path::Pa
                     Some(Ok(Message::Text(txt))) => {
                         last_input = Instant::now();
                         if let Some(cmd) = normalize_command(&txt) {
-                            let payload = format!("{cmd}\n");
-                            if stdin.write_all(payload.as_bytes()).await.is_err() {
-                                let _ = child.kill().await;
-                                return;
-                            }
-                            let _ = stdin.flush().await;
                             if cmd == "Q" {
+                                let _ = stdin.write_all(b"Q\n").await;
+                                let _ = stdin.flush().await;
                                 let _ = child.kill().await;
                                 let _ = socket.close().await;
                                 return;
+                            }
+                            if cmd == "RESET" {
+                                pending_cmd = None;
+                                game_over = false;
+                                if stdin.write_all(b"RESET\n").await.is_err() {
+                                    let _ = child.kill().await;
+                                    return;
+                                }
+                                let _ = stdin.flush().await;
+                            } else if !game_over {
+                                // Send immediately for snappy controls without waiting for next tick.
+                                pending_cmd = None;
+                                let payload = format!("{cmd}\n");
+                                if stdin.write_all(payload.as_bytes()).await.is_err() {
+                                    let _ = child.kill().await;
+                                    return;
+                                }
+                                let _ = stdin.flush().await;
                             }
                         }
                     }

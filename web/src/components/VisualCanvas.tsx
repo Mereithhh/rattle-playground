@@ -26,12 +26,16 @@ interface VisualCanvasProps {
   visual: VisualOutput;
   result: ExecutionResult;
   theme: ThemeMode;
+  apiOffline?: boolean;
+  onPrepareLivePlay?: () => Promise<string | null>;
 }
 
 export const VisualCanvas: React.FC<VisualCanvasProps> = ({
   visual,
   result,
   theme,
+  apiOffline,
+  onPrepareLivePlay,
 }) => {
   if (visual.kind === 'frames' && visual.format === 'platformer') {
     return (
@@ -42,6 +46,8 @@ export const VisualCanvas: React.FC<VisualCanvasProps> = ({
         defaultFps={visual.fps ?? 6}
         result={result}
         theme={theme}
+        apiOffline={apiOffline}
+        onPrepareLivePlay={onPrepareLivePlay}
       />
     );
   }
@@ -91,7 +97,9 @@ const PlatformerCanvas: React.FC<{
   defaultFps: number;
   result: ExecutionResult;
   theme: ThemeMode;
-}> = ({ frames, width, height, defaultFps, result, theme }) => {
+  apiOffline?: boolean;
+  onPrepareLivePlay?: () => Promise<string | null>;
+}> = ({ frames, width, height, defaultFps, result, theme, apiOffline, onPrepareLivePlay }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wsRef = useRef<WebSocket | null>(null);
 
@@ -147,12 +155,7 @@ const PlatformerCanvas: React.FC<{
     }
   }, []);
 
-  const startLivePlay = useCallback(() => {
-    if (!result.job_id) {
-      setWsState('error');
-      setWsError('Run once against the live backend to enable interactive play.');
-      return;
-    }
+  const startLivePlay = useCallback(async () => {
     if (wsRef.current) {
       wsRef.current.close();
       wsRef.current = null;
@@ -163,8 +166,24 @@ const PlatformerCanvas: React.FC<{
     setWsError(null);
     setLiveFrame(safeFrames[0]);
 
+    let freshJobId = result.job_id || null;
+    if (onPrepareLivePlay) {
+      try {
+        freshJobId = await onPrepareLivePlay();
+      } catch {
+        setWsState('error');
+        setWsError('Could not compile live session. Replay mode remains ready.');
+        return;
+      }
+    }
+    if (!freshJobId) {
+      setWsState('error');
+      setWsError('Live session unavailable. Replay mode remains ready.');
+      return;
+    }
+
     try {
-      const ws = new WebSocket(getPlayWebSocketUrl(result.job_id));
+      const ws = new WebSocket(getPlayWebSocketUrl(freshJobId));
       wsRef.current = ws;
       ws.onopen = () => {
         setWsState('connected');
@@ -187,7 +206,7 @@ const PlatformerCanvas: React.FC<{
       setWsState('error');
       setWsError('Unable to open WebSocket connection.');
     }
-  }, [result.job_id, safeFrames]);
+  }, [result.job_id, safeFrames, onPrepareLivePlay]);
 
   const stopLivePlay = useCallback(() => {
     if (wsRef.current) {
@@ -220,7 +239,7 @@ const PlatformerCanvas: React.FC<{
         e.preventDefault();
         sendLiveCmd('J');
       } else if (e.key === 'r' || e.key === 'R') {
-        sendLiveCmd('N');
+        sendLiveCmd('RESET');
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -444,9 +463,9 @@ const PlatformerCanvas: React.FC<{
             <button
               type="button"
               onClick={startLivePlay}
-              disabled={!result.job_id}
+              disabled={apiOffline || !result.job_id}
               title={
-                result.job_id
+                !apiOffline && result.job_id
                   ? 'Play interactively via WebSocket'
                   : 'Available when executed on live backend'
               }
@@ -522,7 +541,7 @@ const PlatformerCanvas: React.FC<{
               </button>
               <button
                 type="button"
-                onClick={() => sendLiveCmd('N')}
+                onClick={() => sendLiveCmd('RESET')}
                 className="flex h-9 px-3 items-center justify-center border border-line bg-surface hover:bg-surface-elevated text-[12px] text-muted hover:text-ink cursor-pointer"
               >
                 Restart
@@ -1007,7 +1026,7 @@ const LunarLanderCanvas: React.FC<{
               color:
                 current.status === 'LANDED'
                   ? 'var(--verdict-proved)'
-                  : current.status === 'CRASHED'
+                  : current.status === 'CRASH' || current.status === 'CRASHED'
                     ? 'var(--verdict-failed)'
                     : 'var(--ink)',
             }}

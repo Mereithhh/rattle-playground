@@ -11,7 +11,14 @@ import {
   Loader2,
   Terminal,
 } from 'lucide-react';
-import type { Diagnostic, ExecutionResult, StageEvent, ThemeMode } from '../types';
+import type {
+  Diagnostic,
+  ExecutionMode,
+  ExecutionResult,
+  FileMap,
+  StageEvent,
+  ThemeMode,
+} from '../types';
 import { VisualCanvas } from './VisualCanvas';
 
 export type DeckTab = 'visual' | 'output' | 'proof' | 'asm' | 'diagnostics';
@@ -26,6 +33,9 @@ interface InspectionDeckProps {
   theme: ThemeMode;
   onJumpToDiagnostic: (diag: Diagnostic) => void;
   apiOffline?: boolean;
+  onPrepareLivePlay?: () => Promise<string | null>;
+  files: FileMap;
+  mode: ExecutionMode;
 }
 
 export const InspectionDeck: React.FC<InspectionDeckProps> = ({
@@ -38,6 +48,9 @@ export const InspectionDeck: React.FC<InspectionDeckProps> = ({
   theme,
   onJumpToDiagnostic,
   apiOffline,
+  onPrepareLivePlay,
+  files,
+  mode,
 }) => {
   const [asmCopied, setAsmCopied] = useState(false);
 
@@ -150,7 +163,13 @@ export const InspectionDeck: React.FC<InspectionDeckProps> = ({
           <EmptyState />
         ) : activeTab === 'visual' ? (
           result.visual ? (
-            <VisualCanvas visual={result.visual} result={result} theme={theme} />
+            <VisualCanvas
+              visual={result.visual}
+              result={result}
+              theme={theme}
+              apiOffline={apiOffline}
+              onPrepareLivePlay={onPrepareLivePlay}
+            />
           ) : (
             <div className="flex h-full items-center justify-center p-6 text-center text-[13px] text-muted">
               This program produced no visual canvas output. Switch to the Output tab.
@@ -159,7 +178,7 @@ export const InspectionDeck: React.FC<InspectionDeckProps> = ({
         ) : activeTab === 'output' ? (
           <OutputPane result={result} />
         ) : activeTab === 'proof' ? (
-          <ProofPane result={result} />
+          <ProofPane result={result} files={files} mode={mode} />
         ) : activeTab === 'asm' ? (
           <AsmPane
             assembly={result.assembly}
@@ -234,6 +253,15 @@ const EmptyState: React.FC = () => (
 const OutputPane: React.FC<{ result: ExecutionResult }> = ({ result }) => {
   const hasStdout = result.stdout && result.stdout.length > 0;
   const hasStderr = result.stderr && result.stderr.length > 0;
+  const stderrIsNotesOnly =
+    hasStderr &&
+    (result.status === 'proved' || result.status === 'unproved_ok') &&
+    result.stderr
+      .split(/\r?\n/)
+      .every((l) => {
+        const t = l.trim();
+        return t === '' || t.startsWith('note:') || t.startsWith('warning:');
+      });
 
   return (
     <div className="h-full overflow-y-auto bg-canvas p-3.5 space-y-3 font-mono-math text-[13px]">
@@ -255,18 +283,33 @@ const OutputPane: React.FC<{ result: ExecutionResult }> = ({ result }) => {
         </div>
       )}
 
+      {!hasStdout && result.status === 'proved' && result.exit_code > 0 && (
+        <div className="font-sans text-[12px] text-proved">
+          Verified program returned exit code{' '}
+          <code className="font-mono-math font-semibold">{result.exit_code}</code>.
+        </div>
+      )}
+
       {hasStderr && (
         <div>
-          <div className="text-[10px] font-sans font-semibold uppercase tracking-wider text-failed mb-1">
-            stderr
+          <div
+            className={`text-[10px] font-sans font-semibold uppercase tracking-wider mb-1 ${
+              stderrIsNotesOnly ? 'text-muted' : 'text-failed'
+            }`}
+          >
+            {stderrIsNotesOnly ? 'compiler notes' : 'stderr'}
           </div>
-          <pre className="whitespace-pre-wrap break-words text-failed leading-relaxed m-0">
+          <pre
+            className={`whitespace-pre-wrap break-words leading-relaxed m-0 ${
+              stderrIsNotesOnly ? 'text-muted text-[12px]' : 'text-failed'
+            }`}
+          >
             {result.stderr}
           </pre>
         </div>
       )}
 
-      {!hasStdout && !hasStderr && (
+      {!hasStdout && !hasStderr && result.exit_code === 0 && (
         <div className="font-sans text-[12px] text-muted">
           No terminal output emitted.
         </div>
@@ -275,11 +318,119 @@ const OutputPane: React.FC<{ result: ExecutionResult }> = ({ result }) => {
   );
 };
 
-const ProofPane: React.FC<{ result: ExecutionResult }> = ({ result }) => {
+interface SymbolicObligation {
+  file: string;
+  kind: 'theorem' | 'hit' | 'spec' | 'contract';
+  signature: string;
+}
+
+function extractSymbolicObligations(files: FileMap): SymbolicObligation[] {
+  const items: SymbolicObligation[] = [];
+  const entries = Object.entries(files);
+
+  for (const [file, content] of entries) {
+    const lines = content.split(/\r?\n/);
+
+    if (file.endsWith('.antt')) {
+      for (const raw of lines) {
+        const line = raw.trim();
+        if (!line || line.startsWith('--') || line.startsWith('from ') || line.startsWith('use ') || line.startsWith('infix')) {
+          continue;
+        }
+        // HIT / data definitions
+        if (line.startsWith('data ') || line.startsWith('pub data ')) {
+          items.push({ file, kind: 'hit', signature: line.replace(/\s+where$/, '') });
+          continue;
+        }
+        // Path constructors inside data blocks containing ≡
+        if (raw.startsWith('  ') && line.includes(' : ') && line.includes('≡')) {
+          items.push({ file, kind: 'hit', signature: line });
+          continue;
+        }
+        // abbrev specs
+        if (line.startsWith('abbrev ')) {
+          items.push({ file, kind: 'spec', signature: line.replace(/^abbrev\s+(pub\s+)?/, '') });
+          continue;
+        }
+        // Top-level typed theorem / function signatures (column 0, not indented)
+        if (
+          !raw.startsWith(' ') &&
+          !raw.startsWith('\t') &&
+          /^[a-zA-Z_][a-zA-Z0-9_']*\s*:\s*/.test(line) &&
+          !line.includes(' = ')
+        ) {
+          items.push({ file, kind: 'theorem', signature: line });
+        }
+      }
+    } else if (file.endsWith('.rt')) {
+      let pendingTag = false;
+      let currentFn = '';
+      for (const raw of lines) {
+        const line = raw.trim();
+        if (line.startsWith('#[total]') || line.startsWith('#[never_panics]')) {
+          pendingTag = true;
+          continue;
+        }
+        const fnMatch = line.match(/^(?:pub\s+)?fn\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\(/);
+        if (fnMatch) {
+          currentFn = fnMatch[1];
+          if (pendingTag) {
+            items.push({
+              file,
+              kind: 'contract',
+              signature: `#[total] fn ${currentFn}(...)`,
+            });
+            pendingTag = false;
+          }
+          continue;
+        }
+        if (line.startsWith('requires ') || line.startsWith('ensures ')) {
+          const prefix = currentFn ? `${currentFn}: ` : '';
+          items.push({ file, kind: 'contract', signature: `${prefix}${line}` });
+        }
+      }
+    }
+  }
+
+  return items;
+}
+
+const ProofPane: React.FC<{
+  result: ExecutionResult;
+  files: FileMap;
+  mode: ExecutionMode;
+}> = ({ result, files, mode }) => {
   const { verdict } = result;
   const axioms = verdict?.axioms ?? [];
   const stages = Object.entries(verdict?.stages_ms ?? {}) as [string, number][];
   const totalMs = stages.reduce((acc, [k, v]) => (k === 'total' ? v : acc + (v || 0)), 0);
+  const obligations = extractSymbolicObligations(files);
+  const admissionLine =
+    mode === 'antt_check' && result.stdout
+      ? result.stdout
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .find((l) => l.includes('admitted') || l.includes('theorem check passed'))
+      : undefined;
+
+  const badgeLabel =
+    result.status === 'proved'
+      ? 'PROVED'
+      : result.status === 'unproved_ok'
+        ? 'UNPROVED'
+        : 'FAILED';
+  const badgeColor =
+    result.status === 'proved'
+      ? 'var(--verdict-proved)'
+      : result.status === 'unproved_ok'
+        ? 'var(--verdict-warning)'
+        : 'var(--verdict-failed)';
+  const badgeBg =
+    result.status === 'proved'
+      ? 'var(--verdict-proved-soft)'
+      : result.status === 'unproved_ok'
+        ? 'var(--verdict-warning-soft)'
+        : 'var(--verdict-failed-soft)';
 
   return (
     <div className="h-full overflow-y-auto p-4 space-y-4">
@@ -287,18 +438,8 @@ const ProofPane: React.FC<{ result: ExecutionResult }> = ({ result }) => {
       <div
         className="border p-3.5"
         style={{
-          borderColor:
-            result.status === 'proved'
-              ? 'var(--verdict-proved)'
-              : result.status === 'unproved_ok'
-                ? 'var(--verdict-warning)'
-                : 'var(--verdict-failed)',
-          backgroundColor:
-            result.status === 'proved'
-              ? 'var(--verdict-proved-soft)'
-              : result.status === 'unproved_ok'
-                ? 'var(--verdict-warning-soft)'
-                : 'var(--verdict-failed-soft)',
+          borderColor: badgeColor,
+          backgroundColor: badgeBg,
         }}
       >
         <div className="flex items-center gap-2">
@@ -319,12 +460,60 @@ const ProofPane: React.FC<{ result: ExecutionResult }> = ({ result }) => {
                   : 'Execution Did Not Prove'}
           </span>
         </div>
-        {verdict?.summary && (
+        {admissionLine && (
+          <p className="mt-1.5 text-[12px] font-mono-math text-ink/90 leading-relaxed">
+            {admissionLine}
+          </p>
+        )}
+        {verdict?.summary && !admissionLine && (
           <p className="mt-1.5 text-[12px] text-ink/85 leading-relaxed">
             {verdict.summary}
           </p>
         )}
       </div>
+
+      {/* Symbolic Propositions & Theorems */}
+      {obligations.length > 0 && (
+        <section className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+              Symbolic Propositions &amp; Theorems
+            </h3>
+            <span className="text-[11px] font-mono-math text-muted tabular-nums">
+              {obligations.length} extracted
+            </span>
+          </div>
+          <div className="border border-line divide-y divide-line">
+            {obligations.map((item, i) => (
+              <div
+                key={`${item.file}-${i}`}
+                className="flex flex-col gap-1 px-3 py-2 bg-canvas/50"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[10px] font-mono-math uppercase tracking-wider text-muted">
+                    <span>{item.file}</span>
+                    <span>·</span>
+                    <span>{item.kind}</span>
+                  </div>
+                  <span
+                    className="shrink-0 border px-1.5 py-0.5 text-[9.5px] font-mono-math font-semibold uppercase tracking-wider"
+                    style={{
+                      color: badgeColor,
+                      borderColor: badgeColor,
+                      backgroundColor: badgeBg,
+                    }}
+                  >
+                    {badgeLabel}
+                  </span>
+                </div>
+                <code className="font-mono-math text-[12px] text-ink break-words leading-snug">
+                  {item.signature}
+                </code>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Stage Timing Table */}
       <section>

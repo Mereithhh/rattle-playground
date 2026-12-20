@@ -161,7 +161,8 @@ impl RealSandboxEngine {
     "std": "/opt/rattle-ro/antt-lib",
     "native": "/opt/rattle-ro/antt-lib/native",
     "text": "/opt/rattle-ro/antt-lib/native-text",
-    "reals": "/opt/rattle-ro/antt-lib/reals"
+    "reals": "/opt/rattle-ro/antt-lib/reals",
+    "solver": "/opt/rattle-ro/antt-lib/solver"
   }
 }
 "#;
@@ -572,72 +573,284 @@ impl ExecutionEngine for RealSandboxEngine {
 
         match req.mode {
             ExecutionMode::AnttCheck => {
-                let src_target = if req.files.contains_key("main.antt") {
-                    "main.antt"
-                } else if req.files.contains_key("proofs/Lib.antt") {
-                    "proofs/Lib.antt"
-                } else {
-                    "specs/Lib.antt"
-                };
-                // AnTT checks scratch modules as Lib.antt under antt-project.json {"name":"scratch","src":"."}
-                let target = if src_target == "main.antt" {
+                if req.files.contains_key("main.antt") {
+                    // Standalone AnTT proof: check main.antt as Lib.antt under antt-project.json
                     let _ = std::fs::copy(work.path().join("main.antt"), work.path().join("Lib.antt"));
-                    "Lib.antt"
-                } else {
-                    src_target
-                };
-                let t0 = self.emit_stage(&tx, "typing", started);
-                let cmd = vec![
-                    "/opt/rattle-ro/bin/antt".to_string(),
-                    "check".to_string(),
-                    "--no-cache".to_string(),
-                    "--process-memory".to_string(),
-                    "1GiB".to_string(),
-                    format!("/work/{target}"),
-                ];
-                match self
-                    .run_sandboxed(tool, work.path(), 8192, 64, ANTT_TIMEOUT_SECS, true, &cmd)
-                    .await
-                {
-                    Ok(out) => {
-                        let t1 = self.emit_stage(&tx, "theorem", started);
-                        let ok = out.exit_code == 0;
-                        let diagnostics = if ok {
-                            vec![]
-                        } else {
-                            parse_diagnostics(&out.stderr)
-                        };
-                        ExecutionResult {
-                            job_id: Some(req.job_id),
-                            status: if ok {
-                                ExecutionStatus::Proved
+                    let t0 = self.emit_stage(&tx, "typing", started);
+                    let cmd = vec![
+                        "/opt/rattle-ro/bin/antt".to_string(),
+                        "check".to_string(),
+                        "--no-cache".to_string(),
+                        "--process-memory".to_string(),
+                        "1GiB".to_string(),
+                        "/work/Lib.antt".to_string(),
+                    ];
+                    match self
+                        .run_sandboxed(tool, work.path(), 8192, 64, ANTT_TIMEOUT_SECS, true, &cmd)
+                        .await
+                    {
+                        Ok(out) => {
+                            let t1 = self.emit_stage(&tx, "theorem", started);
+                            let ok = out.exit_code == 0;
+                            let norm_stdout = normalize_antt_paths(&out.stdout, &req.files);
+                            let norm_stderr = normalize_antt_paths(&out.stderr, &req.files);
+                            let diagnostics = if ok {
+                                vec![]
                             } else {
-                                ExecutionStatus::ProofFailed
-                            },
+                                let combined = format!("{}\n{}", out.stdout, out.stderr);
+                                parse_diagnostics_for_files(&combined, &req.files)
+                            };
+                            let (stdout, stderr) = if ok {
+                                let merged = if norm_stdout.trim().is_empty() {
+                                    norm_stderr
+                                } else if norm_stderr.trim().is_empty() {
+                                    norm_stdout
+                                } else {
+                                    format!(
+                                        "{}\n{}",
+                                        norm_stdout.trim_end(),
+                                        norm_stderr.trim_start()
+                                    )
+                                };
+                                (merged, String::new())
+                            } else {
+                                (norm_stdout, norm_stderr)
+                            };
+                            ExecutionResult {
+                                job_id: Some(req.job_id),
+                                status: if ok {
+                                    ExecutionStatus::Proved
+                                } else {
+                                    ExecutionStatus::ProofFailed
+                                },
+                                cached: false,
+                                verdict: Verdict {
+                                    proved: ok,
+                                    axioms: vec![],
+                                    unconfined: false,
+                                    stages_ms: StageDurations {
+                                        typing: Some(t0),
+                                        theorem: Some(t1.saturating_sub(t0)),
+                                        ..Default::default()
+                                    },
+                                },
+                                stdout,
+                                stderr,
+                                exit_code: out.exit_code,
+                                diagnostics,
+                                assembly: None,
+                                rattle_commit: self.rattle_commit.clone(),
+                                playable: false,
+                                visual: None,
+                            }
+                        }
+                        Err(SandboxErr::Timeout) => timeout_result(req.job_id, &self.rattle_commit),
+                        Err(SandboxErr::Internal(e)) => {
+                            internal_err_result(req.job_id, &self.rattle_commit, e)
+                        }
+                    }
+                } else if req.files.contains_key("src/main.rt") {
+                    // Proof-only AnTT check for a Rattle crate (no verdict link / no binary run).
+                    let Some(manifest) = self.manifest.as_ref() else {
+                        return internal_err_result(
+                            req.job_id,
+                            &self.rattle_commit,
+                            "missing /opt/rattle-ro/manifest.json".to_string(),
+                        );
+                    };
+                    let mut stages = StageDurations::default();
+
+                    let s_body = self.emit_stage(&tx, "typing", started);
+                    let bodies_cmd = vec![
+                        "/opt/rattle-ro/bin/rattle".to_string(),
+                        "bodies".to_string(),
+                        "--crate-name".to_string(),
+                        "playground".to_string(),
+                        "--output".to_string(),
+                        "/work/playground.rtb".to_string(),
+                        "--interface".to_string(),
+                        "/opt/rattle-ro/lib/core/core.rti".to_string(),
+                        "--interface".to_string(),
+                        "/opt/rattle-ro/lib/std/std.rti".to_string(),
+                        "--codegen-interface".to_string(),
+                        "/opt/rattle-ro/lib/core/core.rtc".to_string(),
+                        "--codegen-interface".to_string(),
+                        "/opt/rattle-ro/lib/std/std.rtc".to_string(),
+                        "/work/src/main.rt".to_string(),
+                    ];
+                    let bodies_out = match self
+                        .run_sandboxed(
+                            tool,
+                            work.path(),
+                            2048,
+                            64,
+                            FAST_COMPILE_TIMEOUT_SECS,
+                            true,
+                            &bodies_cmd,
+                        )
+                        .await
+                    {
+                        Ok(o) => o,
+                        Err(SandboxErr::Timeout) => {
+                            return timeout_result(req.job_id, &self.rattle_commit);
+                        }
+                        Err(SandboxErr::Internal(e)) => {
+                            return internal_err_result(req.job_id, &self.rattle_commit, e);
+                        }
+                    };
+                    stages.typing = Some((started.elapsed().as_millis() as u64).saturating_sub(s_body));
+                    if bodies_out.exit_code != 0 {
+                        let diagnostics = parse_diagnostics_for_files(&bodies_out.stderr, &req.files);
+                        return ExecutionResult {
+                            job_id: Some(req.job_id),
+                            status: ExecutionStatus::CompileError,
                             cached: false,
                             verdict: Verdict {
-                                proved: ok,
+                                proved: false,
                                 axioms: vec![],
                                 unconfined: false,
-                                stages_ms: StageDurations {
-                                    typing: Some(t0),
-                                    theorem: Some(t1.saturating_sub(t0)),
-                                    ..Default::default()
-                                },
+                                stages_ms: stages,
                             },
-                            stdout: out.stdout,
-                            stderr: out.stderr,
-                            exit_code: out.exit_code,
+                            stdout: bodies_out.stdout,
+                            stderr: normalize_antt_paths(&bodies_out.stderr, &req.files),
+                            exit_code: bodies_out.exit_code,
                             diagnostics,
                             assembly: None,
                             rattle_commit: self.rattle_commit.clone(),
                             playable: false,
                             visual: None,
+                        };
+                    }
+
+                    let s_thm = self.emit_stage(&tx, "theorem", started);
+                    let mut thm_cmd = vec![
+                        "/opt/rattle-ro/bin/rattle".to_string(),
+                        "theorem".to_string(),
+                        "--crate-name".to_string(),
+                        "playground".to_string(),
+                        "--output".to_string(),
+                        "/work/playground.theorem".to_string(),
+                        "--threads".to_string(),
+                        "4".to_string(),
+                        "--logic-hashes".to_string(),
+                        manifest.logic_hashes.clone(),
+                    ];
+                    for r in &manifest.logic_roots {
+                        if !r.linux_only {
+                            thm_cmd.push("--logic".to_string());
+                            thm_cmd.push(format!("{}={}", r.name, r.path));
                         }
                     }
-                    Err(SandboxErr::Timeout) => timeout_result(req.job_id, &self.rattle_commit),
-                    Err(SandboxErr::Internal(e)) => {
-                        internal_err_result(req.job_id, &self.rattle_commit, e)
+                    thm_cmd.push("--checked-logic".to_string());
+                    thm_cmd.push(manifest.checked_logic.clone());
+                    for iface in &manifest.interfaces {
+                        thm_cmd.push("--interface".to_string());
+                        thm_cmd.push(iface.clone());
+                    }
+                    for lib in &manifest.libs_ordered {
+                        thm_cmd.push("--contracts".to_string());
+                        thm_cmd.push(format!("/opt/rattle-ro/lib/{lib}/{lib}.contracts"));
+                    }
+                    let mut extras = Vec::new();
+                    if req.files.contains_key("specs/Lib.antt") {
+                        thm_cmd.push("--spec".to_string());
+                        thm_cmd.push("Lib.antt=/work/specs/Lib.antt".to_string());
+                        extras.push("specs/Lib.antt");
+                    }
+                    if req.files.contains_key("proofs/Lib.antt") {
+                        thm_cmd.push("--antt".to_string());
+                        thm_cmd.push("Lib.antt=/work/proofs/Lib.antt".to_string());
+                        extras.push("proofs/Lib.antt");
+                    }
+                    thm_cmd.push("--untracked".to_string());
+                    thm_cmd.push("/work/src/main.rt".to_string());
+
+                    let thm_out = match self
+                        .run_sandboxed(
+                            tool,
+                            work.path(),
+                            8192,
+                            64,
+                            PROOF_TIMEOUT_SECS,
+                            true,
+                            &thm_cmd,
+                        )
+                        .await
+                    {
+                        Ok(o) => o,
+                        Err(SandboxErr::Timeout) => {
+                            return timeout_result(req.job_id, &self.rattle_commit);
+                        }
+                        Err(SandboxErr::Internal(e)) => {
+                            return internal_err_result(req.job_id, &self.rattle_commit, e);
+                        }
+                    };
+                    stages.theorem =
+                        Some((started.elapsed().as_millis() as u64).saturating_sub(s_thm));
+                    if thm_out.exit_code != 0 {
+                        let diagnostics = parse_diagnostics_for_files(&thm_out.stderr, &req.files);
+                        return ExecutionResult {
+                            job_id: Some(req.job_id),
+                            status: ExecutionStatus::ProofFailed,
+                            cached: false,
+                            verdict: Verdict {
+                                proved: false,
+                                axioms: vec![],
+                                unconfined: false,
+                                stages_ms: stages,
+                            },
+                            stdout: normalize_antt_paths(&thm_out.stdout, &req.files),
+                            stderr: normalize_antt_paths(&thm_out.stderr, &req.files),
+                            exit_code: thm_out.exit_code,
+                            diagnostics,
+                            assembly: None,
+                            rattle_commit: self.rattle_commit.clone(),
+                            playable: false,
+                            visual: None,
+                        };
+                    }
+
+                    let checked_label = if extras.is_empty() {
+                        "src/main.rt".to_string()
+                    } else {
+                        format!("src/main.rt (+ {})", extras.join(", "))
+                    };
+                    let summary = format!(
+                        "AnTT theorem check passed: {checked_label} — all contracts and proof obligations admitted (0 errors, no binary executed).\n"
+                    );
+                    ExecutionResult {
+                        job_id: Some(req.job_id),
+                        status: ExecutionStatus::Proved,
+                        cached: false,
+                        verdict: Verdict {
+                            proved: true,
+                            axioms: vec![],
+                            unconfined: false,
+                            stages_ms: stages,
+                        },
+                        stdout: summary,
+                        stderr: String::new(),
+                        exit_code: 0,
+                        diagnostics: vec![],
+                        assembly: None,
+                        rattle_commit: self.rattle_commit.clone(),
+                        playable: false,
+                        visual: None,
+                    }
+                } else {
+                    ExecutionResult {
+                        job_id: Some(req.job_id),
+                        status: ExecutionStatus::CompileError,
+                        cached: false,
+                        verdict: Verdict::default(),
+                        stdout: String::new(),
+                        stderr: "AnTT Check requires main.antt or src/main.rt.\n".to_string(),
+                        exit_code: 1,
+                        diagnostics: vec![],
+                        assembly: None,
+                        rattle_commit: self.rattle_commit.clone(),
+                        playable: false,
+                        visual: None,
                     }
                 }
             }
@@ -692,7 +905,7 @@ impl ExecutionEngine for RealSandboxEngine {
                     }
                 };
                 if comp.exit_code != 0 {
-                    let diagnostics = parse_diagnostics(&comp.stderr);
+                    let diagnostics = parse_diagnostics_for_files(&comp.stderr, &req.files);
                     return ExecutionResult {
                         job_id: Some(req.job_id),
                         status: ExecutionStatus::CompileError,
@@ -740,10 +953,20 @@ impl ExecutionEngine for RealSandboxEngine {
                             );
                         if playable {
                             let _ = self.bin_store.store_binary(&req.job_id, &bin_path);
+                            let _ = self.bin_store.store_persistent(&req.cache_key, &bin_path);
                         }
+                        let main_returns_u8 = req
+                            .files
+                            .get("src/main.rt")
+                            .map(|s| s.contains("fn main() -> u8"))
+                            .unwrap_or(false);
+                        let clean_exit = run_out.exit_code == 0
+                            || (main_returns_u8
+                                && (0..=125).contains(&run_out.exit_code)
+                                && !run_out.stderr.contains("panicked"));
                         ExecutionResult {
                             job_id: Some(req.job_id),
-                            status: if run_out.exit_code == 0 {
+                            status: if clean_exit {
                                 ExecutionStatus::UnprovedOk
                             } else {
                                 ExecutionStatus::RuntimeError
@@ -828,7 +1051,7 @@ impl ExecutionEngine for RealSandboxEngine {
                 };
                 stages.contracts = Some((started.elapsed().as_millis() as u64).saturating_sub(s_body));
                 if bodies_out.exit_code != 0 {
-                    let diagnostics = parse_diagnostics(&bodies_out.stderr);
+                    let diagnostics = parse_diagnostics_for_files(&bodies_out.stderr, &req.files);
                     return ExecutionResult {
                         job_id: Some(req.job_id),
                         status: ExecutionStatus::CompileError,
@@ -914,7 +1137,7 @@ impl ExecutionEngine for RealSandboxEngine {
                 };
                 stages.theorem = Some((started.elapsed().as_millis() as u64).saturating_sub(s_thm));
                 if thm_out.exit_code != 0 {
-                    let diagnostics = parse_diagnostics(&thm_out.stderr);
+                    let diagnostics = parse_diagnostics_for_files(&thm_out.stderr, &req.files);
                     return ExecutionResult {
                         job_id: Some(req.job_id),
                         status: ExecutionStatus::ProofFailed,
@@ -993,7 +1216,7 @@ impl ExecutionEngine for RealSandboxEngine {
                 };
                 stages.verdict = Some((started.elapsed().as_millis() as u64).saturating_sub(s_vrd));
                 if vrd_out.exit_code != 0 {
-                    let diagnostics = parse_diagnostics(&vrd_out.stderr);
+                    let diagnostics = parse_diagnostics_for_files(&vrd_out.stderr, &req.files);
                     return ExecutionResult {
                         job_id: Some(req.job_id),
                         status: ExecutionStatus::ProofFailed,
@@ -1046,6 +1269,7 @@ impl ExecutionEngine for RealSandboxEngine {
                         );
                         if playable {
                             let _ = self.bin_store.store_binary(&req.job_id, &bin_path);
+                            let _ = self.bin_store.store_persistent(&req.cache_key, &bin_path);
                         }
                         let main_returns_u8 = req
                             .files
@@ -1071,7 +1295,9 @@ impl ExecutionEngine for RealSandboxEngine {
                                 stages_ms: stages,
                             },
                             stdout: run_out.stdout,
-                            stderr: if run_out.stderr.is_empty() {
+                            stderr: if clean_exit {
+                                run_out.stderr
+                            } else if run_out.stderr.is_empty() {
                                 last_stderr
                             } else {
                                 run_out.stderr
@@ -1095,6 +1321,81 @@ impl ExecutionEngine for RealSandboxEngine {
 
     fn resolve_binary(&self, job_id: &str) -> Option<PathBuf> {
         self.bin_store.resolve(job_id)
+    }
+
+    fn restore_playable(&self, cache_key: &str, job_id: &str) -> bool {
+        self.bin_store.restore_to_job(cache_key, job_id).is_some()
+    }
+
+    async fn ensure_playable_binary(
+        &self,
+        cache_key: &str,
+        job_id: &str,
+        req: &crate::models::ExecuteRequest,
+    ) -> Result<String, String> {
+        if self.bin_store.restore_to_job(cache_key, job_id).is_some() {
+            return Ok(job_id.to_string());
+        }
+        let Some(tool) = self.tool else {
+            return Err("sandbox runtime unavailable".to_string());
+        };
+        let Some(manifest) = self.manifest.as_ref() else {
+            return Err("missing /opt/rattle-ro/manifest.json".to_string());
+        };
+        let job_req = JobRequest {
+            job_id: job_id.to_string(),
+            cache_key: cache_key.to_string(),
+            mode: ExecutionMode::FastRun,
+            dialect: req.dialect,
+            files: req.files.clone(),
+            include_asm: false,
+        };
+        let work = self.stage_workspace(&job_req)?;
+        let mut compile_cmd = vec![
+            "/opt/rattle-ro/bin/rattle".to_string(),
+            "build".to_string(),
+            "--unproved".to_string(),
+            "--crate-name".to_string(),
+            "playground".to_string(),
+            "--output".to_string(),
+            "/work/app".to_string(),
+            "--table-space".to_string(),
+            "33554432".to_string(),
+            "--library-crates".to_string(),
+            manifest.library_crates.clone(),
+        ];
+        for dep in &manifest.build_deps {
+            compile_cmd.push(dep.clone());
+        }
+        compile_cmd.push(format!(
+            "playground=/work/src/main.rt,{}",
+            manifest.library_crates
+        ));
+        match self
+            .run_sandboxed(
+                tool,
+                work.path(),
+                2048,
+                64,
+                FAST_COMPILE_TIMEOUT_SECS,
+                true,
+                &compile_cmd,
+            )
+            .await
+        {
+            Ok(o) if o.exit_code == 0 => {
+                let bin_path = work.path().join("app");
+                self.bin_store.store_persistent(cache_key, &bin_path)?;
+                self.bin_store.store_binary(job_id, &bin_path)?;
+                Ok(job_id.to_string())
+            }
+            Ok(o) => Err(format!(
+                "failed to compile interactive binary: {}",
+                o.stderr.trim()
+            )),
+            Err(SandboxErr::Timeout) => Err("interactive compile timed out".to_string()),
+            Err(SandboxErr::Internal(e)) => Err(e),
+        }
     }
 }
 
@@ -1237,8 +1538,45 @@ pub fn extract_user_asm(objdump_output: &str) -> String {
     out.join("\n")
 }
 
+fn normalize_diag_file(
+    raw: &str,
+    files: &std::collections::HashMap<String, String>,
+) -> String {
+    let mut s = raw.trim();
+    if let Some(stripped) = s.strip_prefix("/work/") {
+        s = stripped;
+    } else if let Some(stripped) = s.strip_prefix("./") {
+        s = stripped;
+    }
+    if s == "Lib.antt" && files.contains_key("main.antt") && !files.contains_key("Lib.antt") {
+        return "main.antt".to_string();
+    }
+    s.to_string()
+}
+
+fn normalize_antt_paths(
+    text: &str,
+    files: &std::collections::HashMap<String, String>,
+) -> String {
+    if files.contains_key("main.antt") && !files.contains_key("Lib.antt") {
+        text.replace("/work/Lib.antt", "main.antt")
+            .replace("/work/", "")
+    } else {
+        text.replace("/work/", "")
+    }
+}
+
 /// Parses common Rattle, Rust, and AnTT diagnostic formats from stderr.
 pub fn parse_diagnostics(stderr: &str) -> Vec<Diagnostic> {
+    let empty = std::collections::HashMap::new();
+    parse_diagnostics_for_files(stderr, &empty)
+}
+
+/// Parses Rattle, Rust, and AnTT diagnostic formats, normalizing sandbox paths back to user files.
+pub fn parse_diagnostics_for_files(
+    stderr: &str,
+    files: &std::collections::HashMap<String, String>,
+) -> Vec<Diagnostic> {
     let mut diags = Vec::new();
     let lines: Vec<&str> = stderr.lines().collect();
 
@@ -1251,7 +1589,7 @@ pub fn parse_diagnostics(stderr: &str) -> Vec<Diagnostic> {
             if parts.len() == 3 {
                 if let (Ok(col), Ok(ln)) = (parts[0].parse::<usize>(), parts[1].parse::<usize>()) {
                     diags.push(Diagnostic {
-                        file: parts[2].trim().to_string(),
+                        file: normalize_diag_file(parts[2], files),
                         line: ln,
                         col,
                         severity: "error".to_string(),
@@ -1273,12 +1611,39 @@ pub fn parse_diagnostics(stderr: &str) -> Vec<Diagnostic> {
                         "verification or compile error".to_string()
                     };
                     diags.push(Diagnostic {
-                        file: parts[2].trim().to_string(),
+                        file: normalize_diag_file(parts[2], files),
                         line: ln,
                         col,
                         severity: "error".to_string(),
                         message: msg,
                     });
+                    continue;
+                }
+            }
+        }
+
+        // Format 3: AnTT `<path>:<line>:<col>: <Kind>: <msg>` where <Kind> starts with uppercase ASCII
+        let parts: Vec<&str> = t.splitn(4, ':').collect();
+        if parts.len() == 4 {
+            let path = parts[0].trim();
+            if let (Ok(ln), Ok(col)) = (parts[1].trim().parse::<usize>(), parts[2].trim().parse::<usize>()) {
+                let tail = parts[3].trim();
+                if let Some((kind, msg)) = tail.split_once(':') {
+                    let kind_t = kind.trim();
+                    let is_valid_kind = !kind_t.is_empty()
+                        && kind_t != "note"
+                        && kind_t != "warning"
+                        && kind_t.as_bytes()[0].is_ascii_uppercase()
+                        && kind_t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+                    if is_valid_kind && !path.is_empty() {
+                        diags.push(Diagnostic {
+                            file: normalize_diag_file(path, files),
+                            line: ln,
+                            col,
+                            severity: "error".to_string(),
+                            message: format!("{kind_t}: {}", msg.trim()),
+                        });
+                    }
                 }
             }
         }
@@ -1324,5 +1689,23 @@ app:     file format elf64-x86-64\n\
         assert_eq!(diags[0].line, 4);
         assert_eq!(diags[1].file, "proofs/Lib.antt");
         assert_eq!(diags[1].line, 9);
+    }
+
+    #[test]
+    fn parses_antt_diagnostics_and_maps_lib_to_main() {
+        let mut files = std::collections::HashMap::new();
+        files.insert("main.antt".to_string(), "total : 1 ≡ 2".to_string());
+        let err = "/work/Lib.antt:12:1: TypeMismatch: expected 25, found 26\n\
+                   /work/Lib.antt:4:39: Scope: module `std.Nat` has no `add_zero`\n\
+                   /work/Lib.antt:12:1: note: harmless hint\n";
+        let diags = parse_diagnostics_for_files(err, &files);
+        assert_eq!(diags.len(), 2);
+        assert_eq!(diags[0].file, "main.antt");
+        assert_eq!(diags[0].line, 12);
+        assert_eq!(diags[0].col, 1);
+        assert!(diags[0].message.starts_with("TypeMismatch:"));
+        assert_eq!(diags[1].file, "main.antt");
+        assert_eq!(diags[1].line, 4);
+        assert!(diags[1].message.starts_with("Scope:"));
     }
 }

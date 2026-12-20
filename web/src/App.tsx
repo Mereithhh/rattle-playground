@@ -17,6 +17,7 @@ import {
   executeCode,
   fetchLessons,
   fetchSnippet,
+  preparePlaySession,
   shareSnippet,
 } from './api';
 import { buildFallbackResult, FALLBACK_PAYLOAD } from './data/fallbackContent';
@@ -25,8 +26,16 @@ import { Sidebar, type SidebarTab } from './components/Sidebar';
 import { CodeEditor } from './components/CodeEditor';
 import { InspectionDeck, type DeckTab } from './components/InspectionDeck';
 import { ExplainerModal } from './components/ExplainerModal';
+import { WelcomeModal } from './components/WelcomeModal';
 
 const THEME_STORAGE_KEY = 'rattle-playground-theme';
+const WELCOMED_STORAGE_KEY = 'rattle-playground-welcomed';
+
+function defaultFileFor(files: FileMap): string {
+  if (files['src/main.rt'] !== undefined) return 'src/main.rt';
+  if (files['main.antt'] !== undefined) return 'main.antt';
+  return Object.keys(files)[0] || 'src/main.rt';
+}
 
 function getInitialTheme(): ThemeMode {
   try {
@@ -70,6 +79,13 @@ export const App: React.FC = () => {
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('demos');
   const [deckTab, setDeckTab] = useState<DeckTab>('visual');
   const [explainerOpen, setExplainerOpen] = useState(false);
+  const [welcomeOpen, setWelcomeOpen] = useState(() => {
+    try {
+      return parseRoute().kind === 'home' && localStorage.getItem(WELCOMED_STORAGE_KEY) !== '1';
+    } catch {
+      return false;
+    }
+  });
 
   const [demos, setDemos] = useState<Demo[]>(FALLBACK_PAYLOAD.demos);
   const [lessons, setLessons] = useState<Lesson[]>(FALLBACK_PAYLOAD.lessons);
@@ -83,7 +99,7 @@ export const App: React.FC = () => {
   const [files, setFiles] = useState<FileMap>(FALLBACK_PAYLOAD.demos[0].files);
   const [pristineFiles, setPristineFiles] = useState<FileMap>(FALLBACK_PAYLOAD.demos[0].files);
   const [activeFile, setActiveFile] = useState<string>(
-    Object.keys(FALLBACK_PAYLOAD.demos[0].files)[0] || 'src/main.rt',
+    defaultFileFor(FALLBACK_PAYLOAD.demos[0].files),
   );
 
   const [running, setRunning] = useState(false);
@@ -153,6 +169,8 @@ export const App: React.FC = () => {
         setResult(res);
         if (res.visual) {
           setDeckTab('visual');
+        } else if (execMode === 'antt_check' && res.status === 'proved') {
+          setDeckTab('proof');
         } else if (opts?.preferAsm && res.assembly) {
           setDeckTab('asm');
         } else if (res.status === 'proof_failed' || res.status === 'compile_error') {
@@ -199,8 +217,7 @@ export const App: React.FC = () => {
       setDialect(demo.dialect);
       setFiles({ ...demo.files });
       setPristineFiles({ ...demo.files });
-      const firstFile = Object.keys(demo.files)[0] || 'src/main.rt';
-      setActiveFile(firstFile);
+      setActiveFile(defaultFileFor(demo.files));
       if (updateUrl) {
         pushPath(demo.slug === 'rattle-jump' ? '/' : `/demo/${encodeURIComponent(demo.slug)}`);
       }
@@ -226,10 +243,7 @@ export const App: React.FC = () => {
       setDialect(lesson.dialect);
       setFiles({ ...lesson.files });
       setPristineFiles({ ...lesson.files });
-      const firstFile = lesson.files['src/main.rt']
-        ? 'src/main.rt'
-        : Object.keys(lesson.files)[0] || 'src/main.rt';
-      setActiveFile(firstFile);
+      setActiveFile(defaultFileFor(lesson.files));
       if (updateUrl) {
         pushPath(`/lesson/${encodeURIComponent(lesson.slug)}`);
       }
@@ -277,7 +291,7 @@ export const App: React.FC = () => {
           setDialect(snip.dialect);
           setFiles({ ...snip.files });
           setPristineFiles({ ...snip.files });
-          setActiveFile(Object.keys(snip.files)[0] || 'src/main.rt');
+          setActiveFile(defaultFileFor(snip.files));
           if (snip.result) {
             setResult(snip.result);
             setDeckTab(snip.result.visual ? 'visual' : 'output');
@@ -372,6 +386,48 @@ export const App: React.FC = () => {
     void runExecution({ mode: lesson.mode, dialect: lesson.dialect, files: nextFiles, slugHint: null });
   };
 
+  const handleApplyDemoBreakIt = (demo: Demo) => {
+    const patch = demo.break_it_patch;
+    if (!patch) return;
+    const targetFile = patch.file || defaultFileFor(files);
+    const current = files[targetFile] ?? '';
+    let updated = current;
+    if (patch.content !== undefined) {
+      updated = patch.content;
+    } else if (patch.find !== undefined && patch.replace !== undefined) {
+      updated = current.replace(patch.find, patch.replace);
+    }
+    const nextFiles = { ...files, [targetFile]: updated };
+    setFiles(nextFiles);
+    setActiveFile(targetFile);
+    if (isMobile) setMobilePane('editor');
+    void runExecution({
+      mode: demo.mode,
+      dialect: demo.dialect,
+      files: nextFiles,
+      slugHint: demo.slug,
+    });
+  };
+
+  const handleDismissWelcome = useCallback(() => {
+    setWelcomeOpen(false);
+    try {
+      localStorage.setItem(WELCOMED_STORAGE_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const handleModeChange = useCallback(
+    (nextMode: ExecutionMode) => {
+      const standaloneAntt = Boolean(files['main.antt'] && !files['src/main.rt']);
+      if (standaloneAntt && nextMode !== 'antt_check') return;
+      setMode(nextMode);
+      void runExecution({ mode: nextMode });
+    },
+    [files, runExecution],
+  );
+
   const handleSidebarTabChange = useCallback(
     (tab: SidebarTab) => {
       setSidebarTab(tab);
@@ -384,8 +440,7 @@ export const App: React.FC = () => {
 
   const handleReset = () => {
     setFiles({ ...pristineFiles });
-    const first = Object.keys(pristineFiles)[0];
-    if (first && !pristineFiles[activeFile]) setActiveFile(first);
+    if (!pristineFiles[activeFile]) setActiveFile(defaultFileFor(pristineFiles));
   };
 
   const handleJumpToDiagnostic = (diag: Diagnostic) => {
@@ -396,6 +451,11 @@ export const App: React.FC = () => {
     if (isMobile) setMobilePane('editor');
     setJumpTarget({ file: target, line: diag.line || 1, col: diag.col || 1, nonce: Date.now() });
   };
+
+  const handlePrepareLivePlay = useCallback(async (): Promise<string | null> => {
+    const playMode = mode === 'antt_check' ? 'prove_and_run' : mode;
+    return await preparePlaySession({ mode: playMode, dialect, files });
+  }, [mode, dialect, files]);
 
   const handleShare = async (): Promise<string | null> => {
     const activeDemo = demos.find((d) => d.slug === activeDemoSlug);
@@ -412,14 +472,16 @@ export const App: React.FC = () => {
   const isDirty = JSON.stringify(files) !== JSON.stringify(pristineFiles);
   const currentDemo = demos.find((d) => d.slug === activeDemoSlug);
   const isPlayableDemo = Boolean(currentDemo?.playable);
+  const isStandaloneAntt = Boolean(files['main.antt'] && !files['src/main.rt']);
 
   return (
     <div className="flex h-full flex-col bg-canvas text-ink overflow-hidden">
       <TopBar
         mode={mode}
-        onModeChange={setMode}
+        onModeChange={handleModeChange}
         running={running}
         isPlayableDemo={isPlayableDemo}
+        isStandaloneAntt={isStandaloneAntt}
         onRun={() => void runExecution()}
         onCancel={() => abortRef.current?.abort()}
         stageEvent={stageEvent}
@@ -454,6 +516,7 @@ export const App: React.FC = () => {
                   if (l) loadLesson(l);
                 }}
                 onApplyBreakIt={handleApplyBreakIt}
+                onApplyDemoBreakIt={handleApplyDemoBreakIt}
                 onResetCurrent={handleReset}
                 isDirty={isDirty}
               />
@@ -469,8 +532,9 @@ export const App: React.FC = () => {
                 jumpTarget={jumpTarget}
                 onRun={() => void runExecution()}
                 onProveAndRun={() => {
-                  setMode('prove_and_run');
-                  void runExecution({ mode: 'prove_and_run' });
+                  const next = isStandaloneAntt ? 'antt_check' : 'prove_and_run';
+                  setMode(next);
+                  void runExecution({ mode: next });
                 }}
                 isDirty={isDirty}
                 onReset={handleReset}
@@ -487,6 +551,9 @@ export const App: React.FC = () => {
                 theme={theme}
                 onJumpToDiagnostic={handleJumpToDiagnostic}
                 apiOffline={apiOffline}
+                onPrepareLivePlay={handlePrepareLivePlay}
+                files={files}
+                mode={mode}
               />
             )}
           </div>
@@ -547,6 +614,7 @@ export const App: React.FC = () => {
                       if (l) loadLesson(l);
                     }}
                     onApplyBreakIt={handleApplyBreakIt}
+                    onApplyDemoBreakIt={handleApplyDemoBreakIt}
                     onResetCurrent={handleReset}
                     isDirty={isDirty}
                   />
@@ -566,8 +634,9 @@ export const App: React.FC = () => {
                 jumpTarget={jumpTarget}
                 onRun={() => void runExecution()}
                 onProveAndRun={() => {
-                  setMode('prove_and_run');
-                  void runExecution({ mode: 'prove_and_run' });
+                  const next = isStandaloneAntt ? 'antt_check' : 'prove_and_run';
+                  setMode(next);
+                  void runExecution({ mode: next });
                 }}
                 isDirty={isDirty}
                 onReset={handleReset}
@@ -587,11 +656,29 @@ export const App: React.FC = () => {
                 theme={theme}
                 onJumpToDiagnostic={handleJumpToDiagnostic}
                 apiOffline={apiOffline}
+                onPrepareLivePlay={handlePrepareLivePlay}
+                files={files}
+                mode={mode}
               />
             </Panel>
           </Group>
         </div>
       )}
+
+      <WelcomeModal
+        open={welcomeOpen}
+        onDismiss={handleDismissWelcome}
+        onStartDemo={(slug) => {
+          handleDismissWelcome();
+          const d = demos.find((x) => x.slug === slug);
+          if (d) loadDemo(d);
+        }}
+        onStartLesson={(slug) => {
+          handleDismissWelcome();
+          const l = lessons.find((x) => x.slug === slug) ?? lessons[0];
+          if (l) loadLesson(l);
+        }}
+      />
 
       <ExplainerModal
         open={explainerOpen}

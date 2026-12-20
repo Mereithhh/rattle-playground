@@ -131,6 +131,20 @@ def collect_items(doc: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
                     )
                 )
 
+            # Also warm antt_check (theorem-only) for all prove_and_run .rt items
+            if mode == "prove_and_run" and "src/main.rt" in base_files:
+                items.append(
+                    (
+                        f"{section}:{item_id}[antt_check]",
+                        {
+                            "mode": "antt_check",
+                            "dialect": dialect,
+                            "files": base_files,
+                            "include_asm": False,
+                        },
+                    )
+                )
+
             # Warm break_it_patch mutation if present
             mutated = apply_patch(base_files, entry.get("break_it_patch"))
             if mutated is not None:

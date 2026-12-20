@@ -90,6 +90,15 @@ function normalizeLesson(raw: any): LessonsPayload['lessons'][number] {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function normalizeDemo(raw: any): LessonsPayload['demos'][number] {
   const vis = raw.visual_hint || raw.visual_kind || 'none';
+  const patch = raw.break_it_patch
+    ? {
+        file: raw.break_it_patch.file || (raw.files?.['main.antt'] ? 'main.antt' : 'src/main.rt'),
+        find: raw.break_it_patch.find ?? raw.break_it_patch.target,
+        replace: raw.break_it_patch.replace ?? raw.break_it_patch.replacement,
+        content: raw.break_it_patch.content,
+        label: raw.break_it_patch.label,
+      }
+    : undefined;
   return {
     slug: raw.slug || raw.id,
     title: raw.title || 'Demo',
@@ -103,6 +112,8 @@ function normalizeDemo(raw: any): LessonsPayload['demos'][number] {
     visual_hint: vis === 'telemetry' ? 'lander' : vis,
     featured: raw.featured ?? true,
     what_this_proves: raw.what_this_proves,
+    break_it_prompt: raw.break_it_prompt || raw.break_it_challenge || undefined,
+    break_it_patch: patch,
   };
 }
 
@@ -287,6 +298,24 @@ export async function fetchSnippet(id: string, signal?: AbortSignal): Promise<Sn
     views: data.views,
     result: rawResult ? hydrateVisual(rawResult) : undefined,
   };
+}
+
+export async function preparePlaySession(req: {
+  mode: ExecuteRequest['mode'];
+  dialect: ExecuteRequest['dialect'];
+  files: ExecuteRequest['files'];
+}): Promise<string> {
+  const res = await fetch(`${API_BASE}/play/prepare`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...req, include_asm: false }),
+  });
+  if (!res.ok) {
+    const body = await safeJson(res);
+    throw new ApiError(body?.error || `Failed to prepare live session (${res.status})`, res.status);
+  }
+  const data = await res.json();
+  return data.job_id as string;
 }
 
 export function getPlayWebSocketUrl(jobId: string): string {

@@ -1,7 +1,7 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
 import type * as Monaco from 'monaco-editor';
-import { FileCode2, RotateCcw } from 'lucide-react';
+import { FileCode2, RotateCcw, Sigma } from 'lucide-react';
 import type { Diagnostic, FileMap, ThemeMode } from '../types';
 import {
   languageForFile,
@@ -9,6 +9,22 @@ import {
   RATTLE_THEME_LIGHT,
   registerRattleLanguages,
 } from '../monaco/rattleLang';
+
+const QUICK_MATH_SYMBOLS = [
+  { symbol: '≡', trigger: '\\equiv', desc: 'Equivalence / equality' },
+  { symbol: '→', trigger: '\\to', desc: 'Function arrow' },
+  { symbol: 'ℕ', trigger: '\\N', desc: 'Natural numbers' },
+  { symbol: '≤', trigger: '\\le', desc: 'Less than or equal' },
+  { symbol: '≥', trigger: '\\ge', desc: 'Greater than or equal' },
+  { symbol: '×', trigger: '\\times', desc: 'Product / logical AND' },
+  { symbol: '⊎', trigger: '\\uplus', desc: 'Sum / logical OR' },
+  { symbol: '∙', trigger: '\\cdot', desc: 'Path composition' },
+  { symbol: 'λ', trigger: '\\lambda', desc: 'Lambda abstraction' },
+  { symbol: '∷', trigger: '::', desc: 'List / bag cons' },
+  { symbol: '∀', trigger: '\\forall', desc: 'Universal quantifier' },
+  { symbol: '∃', trigger: '\\exists', desc: 'Existential quantifier' },
+  { symbol: '⊢', trigger: '\\vdash', desc: 'Turnstile / entails' },
+] as const;
 
 interface CodeEditorProps {
   files: FileMap;
@@ -48,6 +64,26 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
   const filenames = Object.keys(files);
   const currentFile = files[activeFile] !== undefined ? activeFile : filenames[0] || 'src/main.rt';
   const currentContent = files[currentFile] ?? '';
+  const isAnttFile = currentFile.endsWith('.antt');
+  const isPlainRattle =
+    currentFile.endsWith('.rt') && !currentContent.includes('#![dialect(Rust)]');
+  const [symbolsOpen, setSymbolsOpen] = useState(false);
+  const showSymbolBar = symbolsOpen || isAnttFile || isPlainRattle;
+
+  const insertSymbol = (symbol: string) => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const selection = editor.getSelection();
+    if (!selection) return;
+    editor.executeEdits('antt-symbol-bar', [
+      {
+        range: selection,
+        text: symbol,
+        forceMoveMarkers: true,
+      },
+    ]);
+    editor.focus();
+  };
 
   const handleMount: OnMount = (editor, monaco) => {
     editorRef.current = editor;
@@ -187,11 +223,41 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
               <span className="hidden sm:inline">Reset</span>
             </button>
           )}
-          <span className="hidden xl:inline text-[11px] text-muted font-mono-math">
-            Type \ for AnTT symbols
-          </span>
+          <button
+            type="button"
+            onClick={() => setSymbolsOpen((v) => !v)}
+            title="Toggle AnTT math symbols bar (or type \ in editor)"
+            className={`flex items-center gap-1 border px-1.5 py-0.5 text-[11px] font-mono-math transition-colors cursor-pointer ${
+              showSymbolBar
+                ? 'border-line bg-surface-elevated text-ink'
+                : 'border-transparent text-muted hover:text-ink'
+            }`}
+          >
+            <Sigma className="h-3 w-3" strokeWidth={2} />
+            <span className="hidden sm:inline">Symbols</span>
+          </button>
         </div>
       </div>
+
+      {/* Quick-Insert AnTT Math Symbols Bar */}
+      {showSymbolBar && (
+        <div className="flex shrink-0 items-center gap-1 border-b border-line bg-surface px-2 py-1 overflow-x-auto">
+          <span className="shrink-0 pr-1 text-[10px] font-semibold uppercase tracking-wider text-muted">
+            Math
+          </span>
+          {QUICK_MATH_SYMBOLS.map((item) => (
+            <button
+              key={item.symbol}
+              type="button"
+              onClick={() => insertSymbol(item.symbol)}
+              title={`${item.desc} (${item.trigger})`}
+              className="flex h-6 min-w-6 shrink-0 items-center justify-center border border-line bg-canvas px-1.5 font-mono-math text-[13px] text-ink hover:border-accent hover:text-accent transition-colors cursor-pointer"
+            >
+              {item.symbol}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Monaco Editor */}
       <div className="flex-1 min-h-0">

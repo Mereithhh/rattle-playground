@@ -27,6 +27,7 @@ interface TopBarProps {
   onModeChange: (mode: ExecutionMode) => void;
   running: boolean;
   isPlayableDemo: boolean;
+  isStandaloneAntt: boolean;
   onRun: () => void;
   onCancel: () => void;
   stageEvent: StageEvent | null;
@@ -54,7 +55,7 @@ const FAST_STAGES: { id: PipelineStage; label: string }[] = [
 
 const ANTT_STAGES: { id: PipelineStage; label: string }[] = [
   { id: 'typing', label: 'Elaborate' },
-  { id: 'verdict', label: 'Check' },
+  { id: 'theorem', label: 'Check' },
 ];
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -62,6 +63,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onModeChange,
   running,
   isPlayableDemo,
+  isStandaloneAntt,
   onRun,
   onCancel,
   stageEvent,
@@ -156,15 +158,16 @@ export const TopBar: React.FC<TopBarProps> = ({
     typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
   const shortcutLabel = isMac ? '⌘↵' : 'Ctrl+↵';
 
-  const primaryLabel = isPlayableDemo
-    ? mode === 'fast_run'
-      ? 'Compile & Play'
-      : 'Prove & Play'
-    : mode === 'prove_and_run'
-      ? 'Prove & Run'
-      : mode === 'fast_run'
-        ? 'Fast Run'
-        : 'Check AnTT';
+  const primaryLabel =
+    mode === 'antt_check'
+      ? 'Check AnTT'
+      : isPlayableDemo
+        ? mode === 'fast_run'
+          ? 'Compile & Play'
+          : 'Prove & Play'
+        : mode === 'prove_and_run'
+          ? 'Prove & Run'
+          : 'Fast Run';
 
   return (
     <header className="relative flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line bg-canvas px-2.5 sm:px-3.5 select-none z-20">
@@ -202,7 +205,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             <path d="M8 16L16 8" />
             <path d="M9 8h7v7" />
           </svg>
-          <span className="text-[14px] font-semibold tracking-tight leading-none">
+          <span className="hidden sm:inline text-[14px] font-semibold tracking-tight leading-none">
             rattle
           </span>
           <span className="hidden sm:inline-block border border-line px-1.5 py-0.5 text-[11px] font-normal text-muted leading-none tracking-wide uppercase">
@@ -214,7 +217,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div
           role="radiogroup"
           aria-label="Execution mode"
-          className="hidden lg:flex items-center ml-2 border border-line bg-surface p-0.5"
+          className="hidden sm:flex items-center ml-2 border border-line bg-surface p-0.5"
         >
           {(
             [
@@ -224,17 +227,28 @@ export const TopBar: React.FC<TopBarProps> = ({
             ] as const
           ).map((item) => {
             const active = mode === item.id;
+            const disabled = isStandaloneAntt && item.id !== 'antt_check';
             return (
               <button
                 key={item.id}
                 type="button"
                 role="radio"
                 aria-checked={active}
-                onClick={() => onModeChange(item.id)}
-                className={`px-2.5 py-1 text-[12px] leading-none transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-surface-elevated text-ink font-semibold'
-                    : 'text-muted hover:text-ink'
+                disabled={disabled}
+                title={
+                  disabled
+                    ? 'Standalone .antt proof — checked with AnTT Check (no src/main.rt)'
+                    : undefined
+                }
+                onClick={() => {
+                  if (!disabled) onModeChange(item.id);
+                }}
+                className={`px-2.5 py-1 text-[12px] leading-none transition-colors ${
+                  disabled
+                    ? 'text-muted opacity-40 cursor-not-allowed'
+                    : active
+                      ? 'bg-surface-elevated text-ink font-semibold cursor-pointer'
+                      : 'text-muted hover:text-ink cursor-pointer'
                 }`}
               >
                 {item.label}
@@ -242,6 +256,22 @@ export const TopBar: React.FC<TopBarProps> = ({
             );
           })}
         </div>
+
+        {/* Compact Mobile Mode Select */}
+        <select
+          aria-label="Execution mode"
+          value={mode}
+          onChange={(e) => onModeChange(e.target.value as ExecutionMode)}
+          className="sm:hidden h-7 shrink-0 whitespace-nowrap border border-line bg-surface px-1.5 text-[11px] text-ink font-semibold focus:border-accent"
+        >
+          <option value="prove_and_run" disabled={isStandaloneAntt}>
+            Prove
+          </option>
+          <option value="fast_run" disabled={isStandaloneAntt}>
+            Fast
+          </option>
+          <option value="antt_check">AnTT</option>
+        </select>
       </div>
 
       {/* Center: Proof Pipeline Verdict Stepper (Single Designed Motion Moment) */}
@@ -418,7 +448,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           rel="noopener noreferrer"
           title="GitHub repository"
           aria-label="GitHub repository"
-          className="flex h-7 w-7 items-center justify-center border border-line bg-surface text-muted hover:bg-surface-elevated hover:text-ink transition-colors"
+          className="hidden sm:flex h-7 w-7 items-center justify-center border border-line bg-surface text-muted hover:bg-surface-elevated hover:text-ink transition-colors"
         >
           <svg
             width="14"

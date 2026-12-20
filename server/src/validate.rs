@@ -204,6 +204,31 @@ pub fn compute_share_hash(
     hex::encode(hasher.finalize())
 }
 
+pub fn validate_mode_files(
+    mode: ExecutionMode,
+    files: &HashMap<String, String>,
+) -> Result<(), ValidationError> {
+    match mode {
+        ExecutionMode::ProveAndRun | ExecutionMode::FastRun => {
+            if !files.contains_key("src/main.rt") {
+                return Err(ValidationError {
+                    error: "Prove & Run and Fast Run require src/main.rt.".to_string(),
+                    recovery: "Switch mode to AnTT Check for standalone .antt proofs, or select a Rattle (.rt) demo.".to_string(),
+                });
+            }
+        }
+        ExecutionMode::AnttCheck => {
+            if !files.contains_key("main.antt") && !files.contains_key("src/main.rt") {
+                return Err(ValidationError {
+                    error: "AnTT Check requires main.antt or src/main.rt.".to_string(),
+                    recovery: "Provide a standalone main.antt proof or a Rattle crate with src/main.rt.".to_string(),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn is_safe_job_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
@@ -284,5 +309,22 @@ mod tests {
             compute_cache_key("3237c14", ExecutionMode::ProveAndRun, Dialect::Rattle, &a),
             compute_cache_key("3237c14", ExecutionMode::FastRun, Dialect::Rattle, &a),
         );
+    }
+
+    #[test]
+    fn validates_mode_file_combinations() {
+        let rt = one_file("src/main.rt", "fn main() {}");
+        let antt = one_file("main.antt", "x : Type 0");
+        let specs_only = one_file("specs/Lib.antt", "abbrev x : ℕ");
+
+        assert!(validate_mode_files(ExecutionMode::ProveAndRun, &rt).is_ok());
+        assert!(validate_mode_files(ExecutionMode::FastRun, &rt).is_ok());
+        assert!(validate_mode_files(ExecutionMode::AnttCheck, &rt).is_ok());
+
+        assert!(validate_mode_files(ExecutionMode::ProveAndRun, &antt).is_err());
+        assert!(validate_mode_files(ExecutionMode::FastRun, &antt).is_err());
+        assert!(validate_mode_files(ExecutionMode::AnttCheck, &antt).is_ok());
+
+        assert!(validate_mode_files(ExecutionMode::AnttCheck, &specs_only).is_err());
     }
 }

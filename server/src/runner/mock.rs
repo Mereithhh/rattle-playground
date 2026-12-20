@@ -328,6 +328,19 @@ impl ExecutionEngine for MockEngine {
     fn resolve_binary(&self, _job_id: &str) -> Option<PathBuf> {
         None
     }
+
+    fn restore_playable(&self, _cache_key: &str, _job_id: &str) -> bool {
+        true
+    }
+
+    async fn ensure_playable_binary(
+        &self,
+        _cache_key: &str,
+        job_id: &str,
+        _req: &crate::models::ExecuteRequest,
+    ) -> Result<String, String> {
+        Ok(job_id.to_string())
+    }
 }
 
 fn find_line_col(text: &str, needle: &str) -> (usize, usize) {
@@ -1280,6 +1293,7 @@ mod tests {
             .execute(
                 JobRequest {
                     job_id: "j1".to_string(),
+                    cache_key: "ck1".to_string(),
                     mode: ExecutionMode::ProveAndRun,
                     dialect: Dialect::Rattle,
                     files,
@@ -1310,6 +1324,7 @@ mod tests {
                 .execute(
                     JobRequest {
                         job_id: "j2".to_string(),
+                        cache_key: "ck2".to_string(),
                         mode: ExecutionMode::ProveAndRun,
                         dialect: Dialect::Rattle,
                         files,

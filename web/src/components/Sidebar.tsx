@@ -5,13 +5,13 @@ import {
   Grid3x3,
   Rocket,
   Cpu,
-  Binary,
   ChevronLeft,
   ChevronRight,
   RotateCcw,
   AlertTriangle,
   ShieldCheck,
   Zap,
+  Sigma,
 } from 'lucide-react';
 import type { Demo, Lesson } from '../types';
 import { LATEX_SYMBOLS } from '../monaco/rattleLang';
@@ -28,6 +28,7 @@ interface SidebarProps {
   onSelectDemo: (slug: string) => void;
   onSelectLesson: (slug: string) => void;
   onApplyBreakIt: (lesson: Lesson) => void;
+  onApplyDemoBreakIt?: (demo: Demo) => void;
   onResetCurrent: () => void;
   isDirty: boolean;
 }
@@ -66,6 +67,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectDemo,
   onSelectLesson,
   onApplyBreakIt,
+  onApplyDemoBreakIt,
   onResetCurrent,
   isDirty,
 }) => {
@@ -124,43 +126,101 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {demos.map((demo) => {
               const selected = activeDemoSlug === demo.slug;
               return (
-                <button
+                <div
                   key={demo.slug}
-                  type="button"
-                  onClick={() => onSelectDemo(demo.slug)}
-                  className={`w-full text-left px-3.5 py-3 transition-colors cursor-pointer border-l-2 ${
+                  className={`border-l-2 transition-colors ${
                     selected
                       ? 'bg-surface-elevated border-l-accent'
                       : 'border-l-transparent hover:bg-surface-elevated/50'
                   }`}
                 >
-                  <div className="flex items-start gap-2.5">
-                    <DemoIcon demo={demo} active={selected} />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span
-                          className={`text-[13px] truncate ${
-                            selected ? 'text-ink font-semibold' : 'text-ink'
-                          }`}
-                        >
-                          {demo.title}
-                        </span>
-                        <span className="shrink-0 border border-line px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-muted font-mono-math">
-                          {demo.category}
-                        </span>
+                  <button
+                    type="button"
+                    onClick={() => onSelectDemo(demo.slug)}
+                    className="w-full text-left px-3.5 py-3 cursor-pointer"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <DemoIcon demo={demo} active={selected} />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`text-[13px] truncate ${
+                              selected ? 'text-ink font-semibold' : 'text-ink'
+                            }`}
+                          >
+                            {demo.title}
+                          </span>
+                          <span
+                            className={`shrink-0 border px-1.5 py-0.5 text-[10px] uppercase tracking-wider font-mono-math ${
+                              demo.category === 'proof'
+                                ? 'border-proved/50 text-proved'
+                                : 'border-line text-muted'
+                            }`}
+                          >
+                            {demo.category === 'proof' ? 'AnTT' : demo.category}
+                          </span>
+                        </div>
+                        <p className="text-[12px] text-muted mt-1 leading-snug line-clamp-2">
+                          {demo.tagline}
+                        </p>
+                        {demo.playable && (
+                          <div className="mt-1.5 flex items-center gap-1 text-[11px] text-accent font-semibold">
+                            <Zap className="h-3 w-3" strokeWidth={2} />
+                            <span>Playable live</span>
+                          </div>
+                        )}
                       </div>
-                      <p className="text-[12px] text-muted mt-1 leading-snug line-clamp-2">
-                        {demo.tagline}
-                      </p>
-                      {demo.playable && (
-                        <div className="mt-1.5 flex items-center gap-1 text-[11px] text-accent font-semibold">
-                          <Zap className="h-3 w-3" strokeWidth={2} />
-                          <span>Playable live</span>
+                    </div>
+                  </button>
+
+                  {selected && (demo.description || demo.break_it_patch) && (
+                    <div className="px-3.5 pb-3 pt-0.5 space-y-2 border-t border-line/60 bg-canvas/40">
+                      {demo.description && (
+                        <p className="text-[11.5px] text-muted leading-relaxed pt-2 whitespace-pre-line">
+                          {renderInlineMd(demo.description)}
+                        </p>
+                      )}
+                      {demo.break_it_patch && onApplyDemoBreakIt && (
+                        <div className="space-y-1.5">
+                          {demo.break_it_prompt && (
+                            <p className="text-[11px] text-ink/85 leading-snug">
+                              <span
+                                className="font-semibold uppercase tracking-wider text-[10px] mr-1.5"
+                                style={{ color: 'var(--verdict-warning)' }}
+                              >
+                                Break It:
+                              </span>
+                              {renderInlineMd(demo.break_it_prompt)}
+                            </p>
+                          )}
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => onApplyDemoBreakIt(demo)}
+                              className="flex h-6 items-center gap-1 border border-warning bg-surface px-2 text-[11px] font-semibold text-ink hover:bg-surface-elevated cursor-pointer"
+                            >
+                              <Zap
+                                className="h-3 w-3"
+                                style={{ color: 'var(--verdict-warning)' }}
+                              />
+                              <span>{demo.break_it_patch.label || 'Try Break It'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={onResetCurrent}
+                              className={`flex h-6 items-center gap-1 border border-line bg-surface px-2 text-[11px] text-muted hover:text-ink hover:bg-surface-elevated cursor-pointer ${
+                                isDirty ? 'text-ink border-muted' : ''
+                              }`}
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              <span>Reset</span>
+                            </button>
+                          </div>
                         </div>
                       )}
                     </div>
-                  </div>
-                </button>
+                  )}
+                </div>
               );
             })}
           </div>
@@ -428,7 +488,7 @@ const DemoIcon: React.FC<{ demo: Demo; active: boolean }> = ({ demo, active }) =
       return <Rocket className={cls} strokeWidth={1.75} />;
     default:
       return demo.category === 'proof' ? (
-        <Binary className={cls} strokeWidth={1.75} />
+        <Sigma className={`h-4 w-4 shrink-0 mt-0.5 ${active ? 'text-proved' : 'text-proved/80'}`} strokeWidth={2} />
       ) : (
         <Cpu className={cls} strokeWidth={1.75} />
       );

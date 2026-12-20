@@ -1,0 +1,33 @@
+-- Symbolic Mathematical Proofs in AnTT (Cubical Dependent Type Theory)
+-- Machine-checked induction, path algebra (≡, ∙, sym, ap), and normalization.
+
+from std.Nat use add_comm, suc, zero, ℕ, ◌+◌, ◌*◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- 1. Recursive definition & structural induction for all n ∈ ℕ
+double : ℕ → ℕ
+double zero = zero
+double (suc n) = suc (suc (double n))
+
+-- Theorem: ∀ (n : ℕ), double n ≡ n + n
+double_eq_add : (n : ℕ) → double n ≡ n + n
+unfolding double
+double_eq_add zero = refl
+double_eq_add (suc n) =
+  ap suc (ap suc (double_eq_add n) ∙ sym (add_comm (suc n) n))
+
+-- 2. Equational path algebra: composing commutativity & congruence (∙)
+-- Theorem: ∀ (a b c : ℕ), (a + b) + c ≡ c + (b + a)
+add_reverse : (a b c : ℕ) → (a + b) + c ≡ c + (b + a)
+add_reverse a b c =
+  add_comm (a + b) c ∙ ap (λ k. c + k) (add_comm a b)
+
+-- 3. Sum of the first n odd numbers: ∑_{i=0}^{n-1} (2i + 1) = n²
+sum_odd : ℕ → ℕ
+sum_odd zero = zero
+sum_odd (suc n) = (2 * n + 1) + sum_odd n
+
+-- Verified witness: 1 + 3 + 5 + 7 + 9 ≡ 5² ≡ 25
+sum_odd_5 : sum_odd 5 ≡ 25
+unfolding sum_odd
+sum_odd_5 = refl

@@ -15,6 +15,7 @@ pub struct AppConfig {
     pub bin_ttl_secs: u64,
     pub public_base_url: String,
     pub bin_dir: PathBuf,
+    pub play_bins_dir: PathBuf,
 }
 
 impl AppConfig {
@@ -42,12 +43,21 @@ impl AppConfig {
         let bin_ttl_secs = std::env::var("BIN_TTL_SECS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
-            .unwrap_or(600);
+            .unwrap_or(3600);
         let public_base_url = std::env::var("PUBLIC_BASE_URL")
             .unwrap_or_else(|_| "https://rattle.mereith.dev".to_string());
         let bin_dir = PathBuf::from(
             std::env::var("BIN_DIR").unwrap_or_else(|_| "/tmp/rattle-bins".to_string()),
         );
+        let play_bins_dir = std::env::var("PLAY_BINS_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| {
+                db_path
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .map(|p| p.join("play-bins"))
+                    .unwrap_or_else(|| PathBuf::from("./data/play-bins"))
+            });
 
         Self {
             bind_addr,
@@ -60,6 +70,7 @@ impl AppConfig {
             bin_ttl_secs,
             public_base_url,
             bin_dir,
+            play_bins_dir,
         }
     }
 }
